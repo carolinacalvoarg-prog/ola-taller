@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using OlaInfrastructure.Data;
 using OlaAPI.Controllers;
 using OlaCore.Models;
+using OlaAPI.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -54,6 +55,12 @@ else
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+// Avisos de lugar liberado (portal + email con Resend)
+builder.Services.AddSingleton<EmailQueue>();
+builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>(c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHostedService<EmailBackgroundService>();
+builder.Services.AddScoped<LugarLiberadoService>();
 
 // Configuración de CORS
 var allowedOriginsEnv = Environment.GetEnvironmentVariable("ALLOWED_ORIGINS");

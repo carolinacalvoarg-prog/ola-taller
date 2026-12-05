@@ -98,4 +98,10 @@ export const diasSinClaseService = {
   delete: (id) => api.delete(`/diassinclase/${id}`),
 };
 
+// Servicios de Notificaciones (avisos en el portal del alumno)
+export const notificacionesService = {
+  getByAlumno: (alumnoId) => api.get(`/notificaciones/alumno/${alumnoId}`),
+  marcarLeida: (id) => api.post(`/notificaciones/${id}/leida`),
+};
+
 export default api;
