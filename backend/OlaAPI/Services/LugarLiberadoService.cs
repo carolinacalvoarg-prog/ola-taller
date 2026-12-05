@@ -45,7 +45,7 @@ public class LugarLiberadoService
         var recuperaciones = await context.RecuperacionesProgramadas
             .CountAsync(r => r.TurnoId == turno.Id && r.Fecha >= dia && r.Fecha < diaSiguiente);
 
-        return turno.CuposMaximos - inscripcionesActivas + ausencias - recuperaciones;
+        return Vigencia.CuposEn(turno, dia) - inscripcionesActivas + ausencias - recuperaciones;
     }
 
     /// <summary>

@@ -116,7 +116,7 @@ public class InscripcionesController : ControllerBase
                           && a.Fecha >= fechaClase && a.Fecha < fechaSiguiente);
         var recuperacionesEnFecha = await _context.RecuperacionesProgramadas
             .CountAsync(r => r.TurnoId == dto.TurnoId && r.Fecha >= fechaClase && r.Fecha < fechaSiguiente);
-        if (turno.CuposMaximos - inscripcionesActivas + ausenciasEnFecha - recuperacionesEnFecha <= 0)
+        if (Vigencia.CuposEn(turno, fechaClase) - inscripcionesActivas + ausenciasEnFecha - recuperacionesEnFecha <= 0)
             return BadRequest("Ya no hay lugar en esta clase.");
 
         _context.AusenciasProgramadas.Remove(ausencia);
@@ -242,11 +242,8 @@ public class InscripcionesController : ControllerBase
         if (turno.FechaHasta.HasValue && turno.FechaHasta.Value.Date < inicio)
             return BadRequest("Esa clase ya no se dicta en esas fechas.");
 
-        // Verificar cupos disponibles (cuenta a todos los que van a estar desde esa fecha en adelante)
-        var cuposOcupados = await _context.Inscripciones
-            .Where(Vigencia.InscripcionVigenteDesde(inicio))
-            .CountAsync(i => i.TurnoId == turno.Id);
-        if (cuposOcupados >= turno.CuposMaximos)
+        // Verificar cupos disponibles fecha por fecha desde el inicio
+        if (!await Vigencia.HayLugarDesdeAsync(_context, turno, inicio))
         {
             return BadRequest("No hay cupos disponibles para este turno.");
         }
@@ -439,7 +436,7 @@ public class InscripcionesController : ControllerBase
         var recuperacionesEnFecha = await _context.RecuperacionesProgramadas
             .CountAsync(r => r.TurnoId == dto.TurnoId && r.Fecha >= fechaRecuperacion && r.Fecha < fechaSiguiente);
 
-        var cuposDisponibles = turno.CuposMaximos - inscripcionesActivas + ausenciasEnFecha - recuperacionesEnFecha;
+        var cuposDisponibles = Vigencia.CuposEn(turno, fechaRecuperacion) - inscripcionesActivas + ausenciasEnFecha - recuperacionesEnFecha;
         if (cuposDisponibles <= 0)
             return BadRequest("No hay cupos disponibles para esa fecha.");
 
@@ -529,7 +526,7 @@ public class InscripcionesController : ControllerBase
         var recuperacionesEnFecha = await _context.RecuperacionesProgramadas
             .CountAsync(r => r.TurnoId == dto.TurnoId && r.Fecha >= fechaRecuperacion && r.Fecha < fechaSiguiente);
 
-        var cuposDisponibles = turno.CuposMaximos - inscripcionesActivas + ausenciasEnFecha - recuperacionesEnFecha;
+        var cuposDisponibles = Vigencia.CuposEn(turno, fechaRecuperacion) - inscripcionesActivas + ausenciasEnFecha - recuperacionesEnFecha;
         if (cuposDisponibles <= 0)
             return BadRequest("No hay cupos disponibles para esa fecha.");
 
@@ -847,10 +844,7 @@ public class InscripcionesController : ControllerBase
             if (yaEsta)
                 return BadRequest("El alumno ya está inscripto en la clase nueva.");
 
-            var ocupados = await _context.Inscripciones
-                .Where(Vigencia.InscripcionVigenteDesde(desde))
-                .CountAsync(i => i.TurnoId == turnoNuevo.Id);
-            if (ocupados >= turnoNuevo.CuposMaximos)
+            if (!await Vigencia.HayLugarDesdeAsync(_context, turnoNuevo, desde))
                 return BadRequest("La clase nueva no tiene lugar desde esa fecha.");
         }
 
@@ -978,6 +972,9 @@ public class InscripcionesController : ControllerBase
             t.HoraFin,
             t.FechaDesde,
             t.FechaHasta,
+            t.CuposMaximos,
+            t.CuposNuevos,
+            t.CuposDesde,
             TallerNombre = t.Taller?.Nombre,
             ProfesorNombre = t.Profesor != null ? $"{t.Profesor.Nombre} {t.Profesor.Apellido}" : null
         };
@@ -985,7 +982,8 @@ public class InscripcionesController : ControllerBase
 
         var clases = turnos
             .Where(t => (t.FechaDesde.HasValue && t.FechaDesde.Value.Date > hoy)
-                     || (t.FechaHasta.HasValue && t.FechaHasta.Value.Date >= hoy))
+                     || (t.FechaHasta.HasValue && t.FechaHasta.Value.Date >= hoy)
+                     || (t.CuposNuevos.HasValue && t.CuposDesde.HasValue && t.CuposDesde.Value.Date > hoy))
             .OrderBy(t => t.FechaDesde.HasValue && t.FechaDesde.Value.Date > hoy ? t.FechaDesde : t.FechaHasta)
             .Select(DescribirTurno)
             .ToList();

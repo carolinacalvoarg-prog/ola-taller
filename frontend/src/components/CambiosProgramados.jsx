@@ -123,6 +123,17 @@ function CambiosProgramados({ turnos, recargar, onAbrirClase, onCambio, showToas
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
             {clases.map(t => {
               const empieza = soloFecha(t.fechaDesde) && soloFecha(t.fechaDesde) > hoy;
+              const terminaPronto = soloFecha(t.fechaHasta) && soloFecha(t.fechaHasta) >= hoy;
+              const cambiaCupo = t.cuposNuevos != null && soloFecha(t.cuposDesde) > hoy;
+              if (cambiaCupo && !empieza && !terminaPronto) {
+                return (
+                  <div key={`c-${t.id}`} style={filaStyle}>
+                    <span>
+                      {nombreClase(t)}: el cupo pasa de {t.cuposMaximos} a <strong>{t.cuposNuevos}</strong> el <strong>{formatoCorto(t.cuposDesde)}</strong>
+                    </span>
+                  </div>
+                );
+              }
               return (
                 <div key={`c-${t.id}`} style={filaStyle}>
                   <span>
@@ -130,6 +141,7 @@ function CambiosProgramados({ turnos, recargar, onAbrirClase, onCambio, showToas
                       ? <>empieza el <strong>{formatoCorto(t.fechaDesde)}</strong></>
                       : <>última clase el <strong>{formatoCorto(t.fechaHasta)}</strong></>}
                     {empieza && t.fechaHasta && <> y termina el {formatoCorto(t.fechaHasta)}</>}
+                    {cambiaCupo && <>; el cupo pasa a {t.cuposNuevos} el {formatoCorto(t.cuposDesde)}</>}
                   </span>
                 </div>
               );
