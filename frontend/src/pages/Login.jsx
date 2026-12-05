@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../styles/colors';
 import Toast from '../components/Toast';
+import logoOla from '../assets/ola-logo-marron.png';
 
 function Login() {
   const [email, setEmail] = useState('');
@@ -76,13 +77,12 @@ function Login() {
         maxWidth: '400px'
       }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <h1 style={{
-            fontSize: '1.75rem',
-            fontWeight: '700',
-            color: colors.primary,
-            margin: '0 0 0.5rem 0'
-          }}>
-            Ola Taller
+          <h1 style={{ margin: '0 0 0.75rem 0' }}>
+            <img
+              src={logoOla}
+              alt="Ola Taller"
+              style={{ height: '96px', width: 'auto', display: 'inline-block' }}
+            />
           </h1>
           <p style={{
             color: colors.gray[500],
