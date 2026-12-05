@@ -21,6 +21,7 @@ public class TurnosController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<IEnumerable<object>>> GetTurnos([FromQuery] bool incluirFechas = false)
     {
+        var hoyVigencia = TimeHelper.HoyArgentina();
         var turnosRaw = await _context.Turnos
             .Include(t => t.Profesor)
             .Include(t => t.Taller)
@@ -35,6 +36,8 @@ public class TurnosController : ControllerBase
                 t.CuposMaximos,
                 t.Activo,
                 t.UsarFechasManuales,
+                t.FechaDesde,
+                t.FechaHasta,
                 TallerId = t.TallerId,
                 TallerNombre = t.Taller != null ? t.Taller.Nombre : null,
                 Profesor = t.Profesor != null ? new
@@ -43,8 +46,13 @@ public class TurnosController : ControllerBase
                     t.Profesor.Nombre,
                     t.Profesor.Apellido
                 } : null,
-                CuposOcupados = t.Inscripciones.Count(i => i.Activa),
-                CuposDisponibles = t.CuposMaximos - t.Inscripciones.Count(i => i.Activa),
+                // Ocupados hoy (las inscripciones programadas a futuro se cuentan por fecha en ProximasFechas)
+                CuposOcupados = t.Inscripciones.Count(i => i.Activa
+                    && (i.FechaDesde == null || i.FechaDesde <= hoyVigencia)
+                    && (i.FechaHasta == null || i.FechaHasta >= hoyVigencia)),
+                CuposDisponibles = t.CuposMaximos - t.Inscripciones.Count(i => i.Activa
+                    && (i.FechaDesde == null || i.FechaDesde <= hoyVigencia)
+                    && (i.FechaHasta == null || i.FechaHasta >= hoyVigencia)),
             })
             .ToListAsync();
 
@@ -68,6 +76,8 @@ public class TurnosController : ControllerBase
             t.CuposMaximos,
             t.Activo,
             t.UsarFechasManuales,
+            t.FechaDesde,
+            t.FechaHasta,
             t.TallerId,
             t.TallerNombre,
             t.Profesor,
@@ -116,6 +126,21 @@ public class TurnosController : ControllerBase
         var recuperacionesLookup = recuperacionesPorTurnoFecha
             .ToDictionary(r => $"{r.TurnoId}-{r.Fecha:yyyy-MM-dd}", r => r.Count);
 
+        // Inscripciones activas por turno, para contar quiénes van en cada fecha según su vigencia
+        var inscripcionesPorTurno = (await _context.Inscripciones
+                .Where(i => i.Activa && turnoIds.Contains(i.TurnoId))
+                .Select(i => new { i.TurnoId, i.FechaDesde, i.FechaHasta })
+                .ToListAsync())
+            .GroupBy(i => i.TurnoId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        int InscriptosEn(int turnoId, DateTime fecha) =>
+            inscripcionesPorTurno.TryGetValue(turnoId, out var lista)
+                ? lista.Count(i => (i.FechaDesde == null || i.FechaDesde.Value.Date <= fecha.Date)
+                                && (i.FechaHasta == null || i.FechaHasta.Value.Date >= fecha.Date))
+                : 0;
+        bool Vigente(DateTime? desde, DateTime? hastaVig, DateTime fecha) =>
+            (desde == null || fecha.Date >= desde.Value.Date) && (hastaVig == null || fecha.Date <= hastaVig.Value.Date);
+
         var ahoraArgentina = TimeHelper.AhoraArgentina();
 
         var resultado = turnosOrdenados.Select(t =>
@@ -131,6 +156,7 @@ public class TurnosController : ControllerBase
                         var fecha = DateTime.SpecifyKind(f.Fecha.Date, DateTimeKind.Utc);
                         if (fecha < hoy) return false;
                         if (diasSinClaseSet.Contains(fecha)) return false;
+                        if (!Vigente(t.FechaDesde, t.FechaHasta, fecha)) return false;
                         // Si es hoy, incluir solo si la clase aún no terminó
                         if (fecha == hoy && ahoraArgentina.TimeOfDay >= t.HoraFin) return false;
                         return true;
@@ -145,7 +171,7 @@ public class TurnosController : ControllerBase
                         return (object)new
                         {
                             Fecha = fecha,
-                            CuposDisponibles = t.CuposDisponibles + ausencias - recuperaciones
+                            CuposDisponibles = t.CuposMaximos - InscriptosEn(t.Id, fecha) + ausencias - recuperaciones
                         };
                     })
                     .ToList();
@@ -164,7 +190,7 @@ public class TurnosController : ControllerBase
                 fechas = new List<object>();
                 while (fechas.Count < 9 && actual < hasta)
                 {
-                    if (!diasSinClaseSet.Contains(actual))
+                    if (!diasSinClaseSet.Contains(actual) && Vigente(t.FechaDesde, t.FechaHasta, actual))
                     {
                         var key = $"{t.Id}-{actual:yyyy-MM-dd}";
                         var ausencias = ausenciasLookup.GetValueOrDefault(key, 0);
@@ -172,7 +198,7 @@ public class TurnosController : ControllerBase
                         fechas.Add(new
                         {
                             Fecha = actual,
-                            CuposDisponibles = t.CuposDisponibles + ausencias - recuperaciones
+                            CuposDisponibles = t.CuposMaximos - InscriptosEn(t.Id, actual) + ausencias - recuperaciones
                         });
                     }
                     actual = actual.AddDays(7);
@@ -188,6 +214,8 @@ public class TurnosController : ControllerBase
                 t.CuposMaximos,
                 t.Activo,
                 t.UsarFechasManuales,
+                t.FechaDesde,
+                t.FechaHasta,
                 t.TallerId,
                 t.TallerNombre,
                 t.Profesor,
@@ -205,11 +233,13 @@ public class TurnosController : ControllerBase
     [HttpGet("profesor/{profesorId}")]
     public async Task<ActionResult<IEnumerable<object>>> GetTurnosByProfesor(int profesorId)
     {
+        var hoy = TimeHelper.HoyArgentina();
         var turnos = await _context.Turnos
             .Include(t => t.Inscripciones)
                 .ThenInclude(i => i.Alumno)
             .Include(t => t.Taller)
             .Where(t => t.Activo && t.ProfesorId == profesorId)
+            .Where(t => t.FechaHasta == null || t.FechaHasta >= hoy)
             .Select(t => new
             {
                 t.Id,
@@ -217,10 +247,14 @@ public class TurnosController : ControllerBase
                 t.HoraInicio,
                 t.HoraFin,
                 t.CuposMaximos,
+                t.FechaDesde,
+                t.FechaHasta,
                 t.TallerId,
                 TallerNombre = t.Taller != null ? t.Taller.Nombre : null,
                 Alumnos = t.Inscripciones
-                    .Where(i => i.Activa && i.Alumno != null)
+                    .Where(i => i.Activa && i.Alumno != null
+                             && (i.FechaDesde == null || i.FechaDesde <= hoy)
+                             && (i.FechaHasta == null || i.FechaHasta >= hoy))
                     .Select(i => new
                     {
                         i.Alumno!.Id,
@@ -264,6 +298,9 @@ public class TurnosController : ControllerBase
     public async Task<ActionResult<Turno>> PostTurno(Turno turno)
     {
         turno.Activo = true;
+        NormalizarVigencia(turno);
+        if (turno.FechaDesde.HasValue && turno.FechaHasta.HasValue && turno.FechaHasta < turno.FechaDesde)
+            return BadRequest("La última clase no puede ser anterior a la primera.");
         _context.Turnos.Add(turno);
         await _context.SaveChangesAsync();
 
@@ -278,6 +315,10 @@ public class TurnosController : ControllerBase
         {
             return BadRequest();
         }
+
+        NormalizarVigencia(turno);
+        if (turno.FechaDesde.HasValue && turno.FechaHasta.HasValue && turno.FechaHasta < turno.FechaDesde)
+            return BadRequest("La última clase no puede ser anterior a la primera.");
 
         _context.Entry(turno).State = EntityState.Modified;
 
@@ -382,6 +423,13 @@ public class TurnosController : ControllerBase
         await _context.SaveChangesAsync();
 
         return NoContent();
+    }
+
+    /// <summary>Las fechas de vigencia se guardan como medianoche UTC (PostgreSQL exige Kind=Utc).</summary>
+    private static void NormalizarVigencia(Turno turno)
+    {
+        turno.FechaDesde = Vigencia.Dia(turno.FechaDesde);
+        turno.FechaHasta = Vigencia.Dia(turno.FechaHasta);
     }
 
     private bool TurnoExists(int id)

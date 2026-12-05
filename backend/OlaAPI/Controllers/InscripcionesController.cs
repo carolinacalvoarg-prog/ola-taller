@@ -11,6 +11,16 @@ public class CreateInscripcionDto
 {
     public int AlumnoId { get; set; }
     public int TurnoId { get; set; }
+    /// <summary>Opcional: primera fecha en que el alumno va a esta clase (por defecto, desde hoy).</summary>
+    public DateTime? FechaDesde { get; set; }
+}
+
+public class ProgramarCambioDto
+{
+    /// <summary>Primer día del cambio. El alumno deja la clase actual el día anterior.</summary>
+    public DateTime FechaDesde { get; set; }
+    /// <summary>Clase nueva. Null = solo dar de baja a partir de esa fecha.</summary>
+    public int? TurnoNuevoId { get; set; }
 }
 
 public class CreateRecuperacionDto
@@ -79,7 +89,8 @@ public class InscripcionesController : ControllerBase
 
         var inscripcionPropia = await _context.Inscripciones
             .Include(i => i.Turno)
-            .FirstOrDefaultAsync(i => i.AlumnoId == dto.AlumnoId && i.TurnoId == dto.TurnoId && i.Activa);
+            .Where(Vigencia.InscripcionVigenteEn(fechaClase))
+            .FirstOrDefaultAsync(i => i.AlumnoId == dto.AlumnoId && i.TurnoId == dto.TurnoId);
         if (inscripcionPropia == null)
             return null;
 
@@ -96,7 +107,8 @@ public class InscripcionesController : ControllerBase
         // El lugar liberado pudo haberlo ocupado otra persona: verificar cupo.
         var turno = inscripcionPropia.Turno!;
         var inscripcionesActivas = await _context.Inscripciones
-            .CountAsync(i => i.TurnoId == dto.TurnoId && i.Activa);
+            .Where(Vigencia.InscripcionVigenteEn(fechaClase))
+            .CountAsync(i => i.TurnoId == dto.TurnoId);
         var ausenciasEnFecha = await _context.AusenciasProgramadas
             .Include(a => a.Inscripcion)
             .CountAsync(a => a.Inscripcion!.TurnoId == dto.TurnoId
@@ -147,6 +159,13 @@ public class InscripcionesController : ControllerBase
             .ToListAsync();
         var diasSinClaseSet = new HashSet<DateTime>(diasSinClase);
 
+        // Vigencia de la clase y de la inscripción: solo fechas dentro de ambos rangos
+        Inscripcion? inscripcion = inscripcionId.HasValue
+            ? await _context.Inscripciones.FindAsync(inscripcionId.Value)
+            : null;
+        bool Vale(DateTime f) => Vigencia.TurnoVigente(turno, f)
+            && (inscripcion == null || Vigencia.InscripcionVigente(inscripcion, f));
+
         var ausenciasSet = new HashSet<DateTime>();
         if (inscripcionId.HasValue)
         {
@@ -167,7 +186,7 @@ public class InscripcionesController : ControllerBase
                 .ToListAsync();
 
             return fechasManuales
-                .Where(f => !diasSinClaseSet.Contains(f) && !ausenciasSet.Contains(f))
+                .Where(f => !diasSinClaseSet.Contains(f) && !ausenciasSet.Contains(f) && Vale(f))
                 .Take(cantidad)
                 .ToList();
         }
@@ -187,7 +206,7 @@ public class InscripcionesController : ControllerBase
 
         while (resultados.Count < cantidad && actual < hasta)
         {
-            if (!diasSinClaseSet.Contains(actual) && !ausenciasSet.Contains(actual))
+            if (!diasSinClaseSet.Contains(actual) && !ausenciasSet.Contains(actual) && Vale(actual))
                 resultados.Add(actual);
             actual = actual.AddDays(7);
         }
@@ -199,14 +218,19 @@ public class InscripcionesController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<Inscripcion>> PostInscripcion(CreateInscripcionDto dto)
     {
+        var hoy = TimeHelper.HoyArgentina();
+        var fechaDesde = Vigencia.Dia(dto.FechaDesde);
+        if (fechaDesde.HasValue && fechaDesde.Value <= hoy)
+            fechaDesde = null; // desde hoy = sin fecha de inicio
+
         var inscripcion = new Inscripcion
         {
             AlumnoId = dto.AlumnoId,
-            TurnoId = dto.TurnoId
+            TurnoId = dto.TurnoId,
+            FechaDesde = fechaDesde
         };
         // Verificar que el turno existe y está activo
         var turno = await _context.Turnos
-            .Include(t => t.Inscripciones.Where(i => i.Activa))
             .FirstOrDefaultAsync(t => t.Id == inscripcion.TurnoId);
 
         if (turno == null || !turno.Activo)
@@ -214,8 +238,14 @@ public class InscripcionesController : ControllerBase
             return BadRequest("El turno no existe o no está activo.");
         }
 
-        // Verificar cupos disponibles
-        var cuposOcupados = turno.Inscripciones.Count;
+        var inicio = fechaDesde ?? hoy;
+        if (turno.FechaHasta.HasValue && turno.FechaHasta.Value.Date < inicio)
+            return BadRequest("Esa clase ya no se dicta en esas fechas.");
+
+        // Verificar cupos disponibles (cuenta a todos los que van a estar desde esa fecha en adelante)
+        var cuposOcupados = await _context.Inscripciones
+            .Where(Vigencia.InscripcionVigenteDesde(inicio))
+            .CountAsync(i => i.TurnoId == turno.Id);
         if (cuposOcupados >= turno.CuposMaximos)
         {
             return BadRequest("No hay cupos disponibles para este turno.");
@@ -223,9 +253,9 @@ public class InscripcionesController : ControllerBase
 
         // Verificar que el alumno no esté ya inscrito en este turno
         var inscripcionExistente = await _context.Inscripciones
-            .AnyAsync(i => i.AlumnoId == inscripcion.AlumnoId && 
-                          i.TurnoId == inscripcion.TurnoId && 
-                          i.Activa);
+            .Where(Vigencia.InscripcionVigenteDesde(inicio))
+            .AnyAsync(i => i.AlumnoId == inscripcion.AlumnoId &&
+                          i.TurnoId == inscripcion.TurnoId);
 
         if (inscripcionExistente)
         {
@@ -255,7 +285,9 @@ public class InscripcionesController : ControllerBase
             inscripcion.AlumnoId,
             inscripcion.TurnoId,
             inscripcion.FechaInscripcion,
-            inscripcion.Activa
+            inscripcion.Activa,
+            inscripcion.FechaDesde,
+            inscripcion.FechaHasta
         };
 
         return CreatedAtAction(nameof(GetInscripcion), new { id = inscripcion.Id }, result);
@@ -331,11 +363,13 @@ public class InscripcionesController : ControllerBase
 
         // Verificar que el turno existe y está activo
         var turno = await _context.Turnos
-            .Include(t => t.Inscripciones.Where(i => i.Activa))
             .FirstOrDefaultAsync(t => t.Id == dto.TurnoId);
 
         if (turno == null || !turno.Activo)
             return BadRequest("El turno no existe o no está activo.");
+
+        if (!Vigencia.TurnoVigente(turno, dto.Fecha))
+            return BadRequest("Esa clase no se dicta en esa fecha.");
 
         // Validación por taller: si el turno pertenece a un taller, el alumno debe
         // tener clases pendientes en ese taller o en alguno con permiso de recuperar aquí
@@ -394,7 +428,9 @@ public class InscripcionesController : ControllerBase
             return BadRequest("Ya tienes una recuperación programada para este turno en esa fecha.");
 
         // Calcular cupos disponibles para esa fecha específica
-        var inscripcionesActivas = turno.Inscripciones.Count;
+        var inscripcionesActivas = await _context.Inscripciones
+            .Where(Vigencia.InscripcionVigenteEn(fechaRecuperacion))
+            .CountAsync(i => i.TurnoId == dto.TurnoId);
         var ausenciasEnFecha = await _context.AusenciasProgramadas
             .Include(a => a.Inscripcion)
             .CountAsync(a => a.Inscripcion!.TurnoId == dto.TurnoId
@@ -465,11 +501,13 @@ public class InscripcionesController : ControllerBase
             return BadRequest("El alumno no tiene clases pendientes de recuperar.");
 
         var turno = await _context.Turnos
-            .Include(t => t.Inscripciones.Where(i => i.Activa))
             .FirstOrDefaultAsync(t => t.Id == dto.TurnoId);
 
         if (turno == null || !turno.Activo)
             return BadRequest("El turno no existe o no está activo.");
+
+        if (!Vigencia.TurnoVigente(turno, dto.Fecha))
+            return BadRequest("Esa clase no se dicta en esa fecha.");
 
         var fechaRecuperacion = DateTime.SpecifyKind(dto.Fecha.Date, DateTimeKind.Utc);
         var fechaSiguiente = fechaRecuperacion.AddDays(1);
@@ -480,7 +518,9 @@ public class InscripcionesController : ControllerBase
         if (yaExiste)
             return BadRequest("El alumno ya tiene una recuperación programada para ese turno y fecha.");
 
-        var inscripcionesActivas = turno.Inscripciones.Count;
+        var inscripcionesActivas = await _context.Inscripciones
+            .Where(Vigencia.InscripcionVigenteEn(fechaRecuperacion))
+            .CountAsync(i => i.TurnoId == dto.TurnoId);
         var ausenciasEnFecha = await _context.AusenciasProgramadas
             .Include(a => a.Inscripcion)
             .CountAsync(a => a.Inscripcion!.TurnoId == dto.TurnoId
@@ -532,7 +572,8 @@ public class InscripcionesController : ControllerBase
         var inscripciones = await _context.Inscripciones
             .Include(i => i.Turno)
                 .ThenInclude(t => t!.Taller)
-            .Where(i => i.AlumnoId == alumnoId && i.Activa)
+            .Where(Vigencia.InscripcionVigenteDesde(TimeHelper.HoyArgentina()))
+            .Where(i => i.AlumnoId == alumnoId)
             .ToListAsync();
 
         var hoy = TimeHelper.HoyArgentina();
@@ -563,6 +604,8 @@ public class InscripcionesController : ControllerBase
                 i.TurnoId,
                 i.FechaInscripcion,
                 i.Activa,
+                i.FechaDesde,
+                i.FechaHasta,
                 ProximasFechas = proximasFechas,
                 FechasCanceladas = fechasCanceladas,
                 Turno = turno != null ? new
@@ -573,6 +616,8 @@ public class InscripcionesController : ControllerBase
                     turno.HoraFin,
                     turno.CuposMaximos,
                     turno.TallerId,
+                    turno.FechaDesde,
+                    turno.FechaHasta,
                     TallerNombre = turno.Taller != null ? turno.Taller.Nombre : null
                 } : null
             });
@@ -689,6 +734,9 @@ public class InscripcionesController : ControllerBase
                 return BadRequest("No se puede cancelar una fecha pasada.");
             if (InicioClase(fechaEspecifica, horaInicio) <= ahora)
                 return BadRequest("La clase ya comenzó, no se puede cancelar.");
+            if (!Vigencia.InscripcionVigente(inscripcion, fechaEspecifica)
+                || (inscripcion.Turno != null && !Vigencia.TurnoVigente(inscripcion.Turno, fechaEspecifica)))
+                return BadRequest("No tenés esa clase en esa fecha.");
 
             var yaAusente = await _context.AusenciasProgramadas
                 .AnyAsync(a => a.InscripcionId == inscripcion.Id && a.Fecha.Date == fechaEspecifica);
@@ -759,13 +807,264 @@ public class InscripcionesController : ControllerBase
         });
     }
 
+    // POST: api/Inscripciones/5/programar-cambio
+    // Mueve al alumno a otra clase (o lo da de baja) a partir de una fecha. Hasta el día anterior sigue
+    // en su clase actual. No suma clases a recuperar: es un cambio de horario, no una cancelación.
+    [HttpPost("{id}/programar-cambio")]
+    public async Task<ActionResult<object>> ProgramarCambio(int id, ProgramarCambioDto dto)
+    {
+        var actual = await _context.Inscripciones
+            .Include(i => i.Alumno)
+            .Include(i => i.Turno)
+            .FirstOrDefaultAsync(i => i.Id == id);
+        if (actual == null)
+            return NotFound("Inscripción no encontrada.");
+        if (!actual.Activa)
+            return BadRequest("La inscripción no está activa.");
+
+        var hoy = TimeHelper.HoyArgentina();
+        var desde = Vigencia.Dia(dto.FechaDesde);
+        if (desde < hoy)
+            return BadRequest("La fecha del cambio no puede ser anterior a hoy.");
+        if (actual.FechaHasta.HasValue && actual.FechaHasta.Value.Date < desde.AddDays(-1))
+            return BadRequest("El alumno ya deja esta clase antes de esa fecha.");
+
+        Turno? turnoNuevo = null;
+        if (dto.TurnoNuevoId.HasValue)
+        {
+            if (dto.TurnoNuevoId.Value == actual.TurnoId)
+                return BadRequest("Elegí una clase distinta a la actual.");
+
+            turnoNuevo = await _context.Turnos.FirstOrDefaultAsync(t => t.Id == dto.TurnoNuevoId.Value);
+            if (turnoNuevo == null || !turnoNuevo.Activo)
+                return BadRequest("La clase nueva no existe o no está activa.");
+            if (turnoNuevo.FechaHasta.HasValue && turnoNuevo.FechaHasta.Value.Date < desde)
+                return BadRequest("La clase nueva termina antes de esa fecha.");
+
+            var yaEsta = await _context.Inscripciones
+                .Where(Vigencia.InscripcionVigenteDesde(desde))
+                .AnyAsync(i => i.AlumnoId == actual.AlumnoId && i.TurnoId == turnoNuevo.Id);
+            if (yaEsta)
+                return BadRequest("El alumno ya está inscripto en la clase nueva.");
+
+            var ocupados = await _context.Inscripciones
+                .Where(Vigencia.InscripcionVigenteDesde(desde))
+                .CountAsync(i => i.TurnoId == turnoNuevo.Id);
+            if (ocupados >= turnoNuevo.CuposMaximos)
+                return BadRequest("La clase nueva no tiene lugar desde esa fecha.");
+        }
+
+        // Cerrar la inscripción actual el día anterior. Si todavía no había empezado, se anula.
+        var ultimoDia = desde.AddDays(-1);
+        var empiezaActual = actual.FechaDesde?.Date ?? DateTime.MinValue;
+        if (empiezaActual > ultimoDia)
+            actual.Activa = false;
+        else
+            actual.FechaHasta = ultimoDia;
+
+        // Las clases ya canceladas a partir del cambio no existen más: se borran y, si habían
+        // sumado una clase a recuperar, se descuenta.
+        var ausenciasPosteriores = await _context.AusenciasProgramadas
+            .Where(a => a.InscripcionId == actual.Id && a.Fecha >= desde)
+            .ToListAsync();
+        var creditosDescontados = 0;
+        foreach (var a in ausenciasPosteriores)
+        {
+            if (a.GeneraRecuperacion && actual.Alumno != null && actual.Alumno.ClasesPendientesRecuperar > 0)
+            {
+                actual.Alumno.ClasesPendientesRecuperar--;
+                creditosDescontados++;
+            }
+        }
+        _context.AusenciasProgramadas.RemoveRange(ausenciasPosteriores);
+
+        Inscripcion? nueva = null;
+        if (turnoNuevo != null)
+        {
+            nueva = new Inscripcion
+            {
+                AlumnoId = actual.AlumnoId,
+                TurnoId = turnoNuevo.Id,
+                FechaInscripcion = DateTime.UtcNow,
+                Activa = true,
+                FechaDesde = desde > hoy ? desde : null
+            };
+            _context.Inscripciones.Add(nueva);
+        }
+
+        _context.Actividades.Add(new Actividad
+        {
+            Tipo = turnoNuevo != null ? "cambio_turno" : "baja_programada",
+            AlumnoId = actual.AlumnoId,
+            TurnoId = turnoNuevo?.Id ?? actual.TurnoId,
+            Fecha = DateTime.UtcNow,
+            FechaClase = desde
+        });
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            InscripcionAnteriorId = actual.Id,
+            InscripcionNuevaId = nueva?.Id,
+            FechaDesde = desde,
+            ClasesCanceladasBorradas = ausenciasPosteriores.Count,
+            CreditosDescontados = creditosDescontados
+        });
+    }
+
+    // DELETE: api/Inscripciones/5/cambio-programado
+    // Deshace un cambio que todavía no empezó: anula la inscripción futura y el alumno sigue en su clase anterior.
+    // Sobre una inscripción con fecha de fin (baja programada sin clase nueva), quita la fecha de fin.
+    [HttpDelete("{id}/cambio-programado")]
+    public async Task<ActionResult<object>> DeshacerCambioProgramado(int id)
+    {
+        var inscripcion = await _context.Inscripciones.FirstOrDefaultAsync(i => i.Id == id);
+        if (inscripcion == null || !inscripcion.Activa)
+            return NotFound("Inscripción no encontrada.");
+
+        var hoy = TimeHelper.HoyArgentina();
+
+        if (inscripcion.FechaDesde.HasValue && inscripcion.FechaDesde.Value.Date > hoy)
+        {
+            // Inscripción que empieza más adelante: se anula y se reabre la anterior (la que terminaba el día previo)
+            var diaPrevio = Vigencia.Dia(inscripcion.FechaDesde.Value).AddDays(-1);
+            var anterior = await _context.Inscripciones
+                .FirstOrDefaultAsync(i => i.AlumnoId == inscripcion.AlumnoId && i.Activa && i.Id != inscripcion.Id
+                                       && i.FechaHasta == diaPrevio);
+            inscripcion.Activa = false;
+            if (anterior != null)
+                anterior.FechaHasta = null;
+
+            await _context.SaveChangesAsync();
+            return Ok(new { Anulada = inscripcion.Id, Reabierta = anterior?.Id });
+        }
+
+        if (inscripcion.FechaHasta.HasValue && inscripcion.FechaHasta.Value.Date >= hoy)
+        {
+            var diaSiguiente = Vigencia.Dia(inscripcion.FechaHasta.Value).AddDays(1);
+            var tieneSiguiente = await _context.Inscripciones
+                .AnyAsync(i => i.AlumnoId == inscripcion.AlumnoId && i.Activa && i.Id != inscripcion.Id
+                            && i.FechaDesde == diaSiguiente);
+            if (tieneSiguiente)
+                return BadRequest("Este cambio tiene una clase nueva: deshacelo desde la clase nueva.");
+
+            inscripcion.FechaHasta = null;
+            await _context.SaveChangesAsync();
+            return Ok(new { Reabierta = inscripcion.Id });
+        }
+
+        return BadRequest("No hay ningún cambio pendiente para deshacer.");
+    }
+
+    // GET: api/Inscripciones/cambios-programados
+    // Lo que cambia de hoy en adelante: clases que empiezan o terminan, alumnos que cambian de clase,
+    // y avisos de cosas que quedaron colgadas (alumnos inscriptos o recuperaciones en clases que ya no se dictan).
+    [HttpGet("cambios-programados")]
+    public async Task<ActionResult<object>> GetCambiosProgramados()
+    {
+        var hoy = TimeHelper.HoyArgentina();
+
+        var turnos = await _context.Turnos
+            .Include(t => t.Taller)
+            .Include(t => t.Profesor)
+            .Where(t => t.Activo)
+            .ToListAsync();
+        object DescribirTurno(Turno t) => new
+        {
+            t.Id,
+            t.DiaSemana,
+            t.HoraInicio,
+            t.HoraFin,
+            t.FechaDesde,
+            t.FechaHasta,
+            TallerNombre = t.Taller?.Nombre,
+            ProfesorNombre = t.Profesor != null ? $"{t.Profesor.Nombre} {t.Profesor.Apellido}" : null
+        };
+        var turnosPorId = turnos.ToDictionary(t => t.Id);
+
+        var clases = turnos
+            .Where(t => (t.FechaDesde.HasValue && t.FechaDesde.Value.Date > hoy)
+                     || (t.FechaHasta.HasValue && t.FechaHasta.Value.Date >= hoy))
+            .OrderBy(t => t.FechaDesde.HasValue && t.FechaDesde.Value.Date > hoy ? t.FechaDesde : t.FechaHasta)
+            .Select(DescribirTurno)
+            .ToList();
+
+        var inscripciones = await _context.Inscripciones
+            .Include(i => i.Alumno)
+            .Where(i => i.Activa
+                     && ((i.FechaDesde != null && i.FechaDesde > hoy) || (i.FechaHasta != null && i.FechaHasta >= hoy)))
+            .ToListAsync();
+
+        var alumnos = inscripciones
+            .Where(i => turnosPorId.ContainsKey(i.TurnoId))
+            .Select(i => new
+            {
+                InscripcionId = i.Id,
+                i.AlumnoId,
+                AlumnoNombre = i.Alumno != null ? $"{i.Alumno.Nombre} {i.Alumno.Apellido}" : "",
+                Tipo = i.FechaDesde.HasValue && i.FechaDesde.Value.Date > hoy ? "empieza" : "termina",
+                Fecha = i.FechaDesde.HasValue && i.FechaDesde.Value.Date > hoy ? i.FechaDesde : i.FechaHasta,
+                Turno = DescribirTurno(turnosPorId[i.TurnoId])
+            })
+            .OrderBy(x => x.Fecha)
+            .ThenBy(x => x.AlumnoNombre)
+            .ToList();
+
+        // Pendientes: alumnos que siguen inscriptos sin fecha de fin en una clase que termina
+        var turnosQueTerminan = turnos.Where(t => t.FechaHasta.HasValue && t.FechaHasta.Value.Date >= hoy.AddDays(-60)).ToList();
+        var idsQueTerminan = turnosQueTerminan.Select(t => t.Id).ToList();
+        var inscriptosEnQueTerminan = await _context.Inscripciones
+            .Include(i => i.Alumno)
+            .Where(i => i.Activa && idsQueTerminan.Contains(i.TurnoId))
+            .ToListAsync();
+        var alumnosSinMover = inscriptosEnQueTerminan
+            .Where(i => i.FechaHasta == null)
+            .Select(i => new
+            {
+                InscripcionId = i.Id,
+                i.AlumnoId,
+                AlumnoNombre = i.Alumno != null ? $"{i.Alumno.Nombre} {i.Alumno.Apellido}" : "",
+                Turno = DescribirTurno(turnosPorId[i.TurnoId])
+            })
+            .OrderBy(x => x.AlumnoNombre)
+            .ToList();
+
+        // Pendientes: recuperaciones reservadas en fechas en que la clase ya no se dicta
+        var recuperaciones = await _context.RecuperacionesProgramadas
+            .Include(r => r.Alumno)
+            .Where(r => r.Fecha >= hoy)
+            .ToListAsync();
+        var recuperacionesFueraDeVigencia = recuperaciones
+            .Where(r => turnosPorId.TryGetValue(r.TurnoId, out var t) && !Vigencia.TurnoVigente(t, r.Fecha))
+            .Select(r => new
+            {
+                RecuperacionId = r.Id,
+                r.AlumnoId,
+                AlumnoNombre = r.Alumno != null ? $"{r.Alumno.Nombre} {r.Alumno.Apellido}" : "",
+                r.Fecha,
+                Turno = DescribirTurno(turnosPorId[r.TurnoId])
+            })
+            .OrderBy(x => x.Fecha)
+            .ToList();
+
+        return Ok(new
+        {
+            Clases = clases,
+            Alumnos = alumnos,
+            AlumnosSinMover = alumnosSinMover,
+            RecuperacionesFueraDeVigencia = recuperacionesFueraDeVigencia
+        });
+    }
+
     // GET: api/Inscripciones/turno/5
     [HttpGet("turno/{turnoId}")]
     public async Task<ActionResult<IEnumerable<object>>> GetInscripcionesByTurno(int turnoId)
     {
         var inscripciones = await _context.Inscripciones
             .Include(i => i.Alumno)
-            .Where(i => i.TurnoId == turnoId && i.Activa)
+            .Where(Vigencia.InscripcionVigenteDesde(TimeHelper.HoyArgentina()))
+            .Where(i => i.TurnoId == turnoId)
             .Select(i => new
             {
                 i.Id,
@@ -773,6 +1072,8 @@ public class InscripcionesController : ControllerBase
                 i.TurnoId,
                 i.FechaInscripcion,
                 i.Activa,
+                i.FechaDesde,
+                i.FechaHasta,
                 Alumno = i.Alumno != null ? new
                 {
                     i.Alumno.Id,
@@ -798,7 +1099,8 @@ public class InscripcionesController : ControllerBase
         // Alumnos regulares inscriptos en el turno, excluyendo ausencias programadas para esa fecha
         var inscripcionesActivas = await _context.Inscripciones
             .Include(i => i.Alumno)
-            .Where(i => i.TurnoId == turnoId && i.Activa && i.Alumno != null)
+            .Where(Vigencia.InscripcionVigenteEn(fechaDate))
+            .Where(i => i.TurnoId == turnoId && i.Alumno != null)
             .ToListAsync();
 
         var ausenciasEnFecha = await _context.AusenciasProgramadas

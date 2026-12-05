@@ -52,6 +52,10 @@ export const inscripcionesService = {
   getByTurno: (turnoId) => api.get(`/inscripciones/turno/${turnoId}`),
   getAlumnosPorTurnoYFecha: (turnoId, fecha) => api.get(`/inscripciones/turno/${turnoId}/fecha/${fecha}`),
   cancelar: (id) => api.delete(`/inscripciones/${id}`),
+  programarCambio: (id, { fechaDesde, turnoNuevoId = null }) =>
+    api.post(`/inscripciones/${id}/programar-cambio`, { fechaDesde, turnoNuevoId }),
+  deshacerCambio: (id) => api.delete(`/inscripciones/${id}/cambio-programado`),
+  getCambiosProgramados: () => api.get('/inscripciones/cambios-programados'),
   cancelarProximas: (inscripcionId, cantidad, fecha) => api.post('/inscripciones/cancelar-proximas', { inscripcionId, cantidad, ...(fecha && { fecha }) }),
   inscribirRecuperacion: (inscripcion) => api.post('/inscripciones/recuperacion', inscripcion),
   inscribirRecuperacionAdmin: (inscripcion) => api.post('/inscripciones/recuperacion/admin', inscripcion),
