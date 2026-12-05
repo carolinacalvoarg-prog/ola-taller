@@ -144,6 +144,21 @@ app.MapControllers();
 using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<OlaDbContext>();
+
+    // Config: cuántos meses hacia adelante se pueden ver/cancelar clases
+    if (!context.ConfiguracionesSistema.Any(c => c.Clave == "MesesAnticipacionCancelacion"))
+    {
+        // Id explícito: en PostgreSQL el seed con Id=1 no avanza la secuencia
+        var nuevoId = (context.ConfiguracionesSistema.Max(c => (int?)c.Id) ?? 0) + 1;
+        context.ConfiguracionesSistema.Add(new ConfiguracionSistema
+        {
+            Id = nuevoId,
+            Clave = "MesesAnticipacionCancelacion",
+            Valor = "3",
+            Descripcion = "Cantidad de meses hacia adelante en los que el alumno puede ver y cancelar clases"
+        });
+        context.SaveChanges();
+    }
     var defaultPasswordHash = AuthController.GetDefaultPasswordHash();
 
     // Crear admin si no existe
