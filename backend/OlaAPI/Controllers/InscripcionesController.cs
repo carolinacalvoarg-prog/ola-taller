@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using OlaCore.Models;
 using OlaInfrastructure.Data;
 using OlaAPI.Helpers;
+using OlaAPI.Services;
 
 namespace OlaAPI.Controllers;
 
@@ -31,10 +32,12 @@ public class CancelarProximasDto
 public class InscripcionesController : ControllerBase
 {
     private readonly OlaDbContext _context;
+    private readonly LugarLiberadoService _lugarLiberado;
 
-    public InscripcionesController(OlaDbContext context)
+    public InscripcionesController(OlaDbContext context, LugarLiberadoService lugarLiberado)
     {
         _context = context;
+        _lugarLiberado = lugarLiberado;
     }
 
     /// <summary>Obtiene las próximas N fechas de clase para un turno, excluyendo días sin clase y (opcional) ausencias de la inscripción.</summary>
@@ -357,6 +360,13 @@ public class InscripcionesController : ControllerBase
         _context.RecuperacionesProgramadas.Add(recuperacion);
         alumno.ClasesPendientesRecuperar--;
 
+        // Si tenía un aviso de lugar liberado para esta clase, ya no hace falta mostrarlo
+        var avisos = await _context.Notificaciones
+            .Where(n => n.AlumnoId == dto.AlumnoId && n.TurnoId == dto.TurnoId && !n.Leida
+                     && n.FechaClase >= fechaRecuperacion && n.FechaClase < fechaSiguiente)
+            .ToListAsync();
+        avisos.ForEach(n => n.Leida = true);
+
         _context.Actividades.Add(new Actividad
         {
             Tipo = "recuperacion",
@@ -601,6 +611,8 @@ public class InscripcionesController : ControllerBase
 
         await _context.SaveChangesAsync();
 
+        await _lugarLiberado.NotificarSiCorrespondeAsync(recuperacion.TurnoId, recuperacion.Fecha, recuperacion.AlumnoId);
+
         return NoContent();
     }
 
@@ -670,6 +682,9 @@ public class InscripcionesController : ControllerBase
         }
 
         await _context.SaveChangesAsync();
+
+        foreach (var fechaCancelada in fechas)
+            await _lugarLiberado.NotificarSiCorrespondeAsync(inscripcion.TurnoId, fechaCancelada, inscripcion.AlumnoId);
 
         return Ok(new
         {

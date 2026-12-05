@@ -235,6 +235,51 @@ namespace OlaInfrastructure.Migrations
                     b.ToTable("Inscripciones");
                 });
 
+            modelBuilder.Entity("OlaCore.Models.Notificacion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AlumnoId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("EmailEnviado")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FechaClase")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Leida")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Mensaje")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TurnoId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TurnoId");
+
+                    b.HasIndex("AlumnoId", "Leida");
+
+                    b.HasIndex("AlumnoId", "TurnoId", "FechaClase");
+
+                    b.ToTable("Notificaciones");
+                });
+
             modelBuilder.Entity("OlaCore.Models.Pago", b =>
                 {
                     b.Property<int>("Id")
@@ -543,6 +588,24 @@ namespace OlaInfrastructure.Migrations
                         .HasForeignKey("TurnoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Alumno");
+
+                    b.Navigation("Turno");
+                });
+
+            modelBuilder.Entity("OlaCore.Models.Notificacion", b =>
+                {
+                    b.HasOne("OlaCore.Models.Alumno", "Alumno")
+                        .WithMany()
+                        .HasForeignKey("AlumnoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OlaCore.Models.Turno", "Turno")
+                        .WithMany()
+                        .HasForeignKey("TurnoId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("Alumno");
 

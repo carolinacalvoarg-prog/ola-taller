@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Calendar, UserCheck, Clock, AlertCircle, CheckCircle } from 'lucide-react';
+import { Calendar, UserCheck, Clock, AlertCircle, CheckCircle, Bell, X } from 'lucide-react';
 import Card from '../components/Card';
 import Toast from '../components/Toast';
 import { colors } from '../styles/colors';
-import { turnosService, inscripcionesService, alumnosService, configuracionService } from '../services/api';
+import { turnosService, inscripcionesService, alumnosService, configuracionService, notificacionesService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 function PortalAlumno() {
@@ -17,6 +17,7 @@ function PortalAlumno() {
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [cancelandoN, setCancelandoN] = useState(null);
   const [inscribiendo, setInscribiendo] = useState(null);
+  const [avisos, setAvisos] = useState([]);
 
   useEffect(() => {
     fetchData();
@@ -43,6 +44,11 @@ function PortalAlumno() {
       setRecuperaciones(recuperacionesRes.data || []);
       setTurnos(turnosRes.data || []);
       setHorasAnticipacion(parseInt(configRes.data.valor) || 24);
+
+      // Avisos de lugares liberados (si falla, el resto del portal sigue funcionando)
+      notificacionesService.getByAlumno(user.alumnoId)
+        .then(res => setAvisos(res.data || []))
+        .catch(err => console.error('Error al cargar avisos:', err));
     } catch (error) {
       console.error('Error al cargar datos:', error);
       showToast('Error al cargar los datos', 'error');
@@ -132,6 +138,15 @@ function PortalAlumno() {
     }
   };
 
+  const handleDescartarAviso = async (avisoId) => {
+    setAvisos(prev => prev.filter(a => a.id !== avisoId));
+    try {
+      await notificacionesService.marcarLeida(avisoId);
+    } catch (error) {
+      console.error('Error al descartar aviso:', error);
+    }
+  };
+
   const handleCancelarRecuperacion = async (recupId) => {
     try {
       setCancelandoN(recupId);
@@ -213,6 +228,68 @@ function PortalAlumno() {
       }}>
         Mi Panel
       </h2>
+
+      {/* Avisos de lugares liberados */}
+      {avisos.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          {avisos.map(aviso => {
+            const fechaISO = aviso.fechaClase ? aviso.fechaClase.slice(0, 10) : null;
+            const hayLugar = (aviso.cuposDisponibles || 0) > 0;
+            const tieneClasesPendientes = (alumnoData?.clasesPendientesRecuperar || 0) > 0;
+            const itemKey = `${aviso.turnoId}-${fechaISO}`;
+            return (
+              <div key={aviso.id} style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+                padding: '0.875rem 1rem',
+                backgroundColor: hayLugar ? colors.success + '15' : colors.gray[100],
+                borderLeft: `4px solid ${hayLugar ? colors.success : colors.gray[300]}`,
+                borderRadius: '8px'
+              }}>
+                <Bell size={20} style={{ color: hayLugar ? colors.success : colors.gray[400], flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  <div style={{ fontWeight: '600', color: colors.gray[900], fontSize: '0.9rem' }}>
+                    {hayLugar ? 'Se libero un lugar' : 'Este lugar ya se ocupo'}
+                  </div>
+                  <div style={{ color: colors.gray[600], fontSize: '0.85rem' }}>
+                    {aviso.fechaClase ? formatearFecha(parseFechaBackend(aviso.fechaClase)) : ''}
+                    {aviso.turno ? ` · ${aviso.turno.horaInicio} - ${aviso.turno.horaFin}` : ''}
+                    {aviso.turno?.tallerNombre ? ` · ${aviso.turno.tallerNombre}` : ''}
+                  </div>
+                </div>
+                {hayLugar && fechaISO && (
+                  <button
+                    onClick={() => handleInscribirRecuperacion(aviso.turnoId, fechaISO)}
+                    disabled={!tieneClasesPendientes || inscribiendo === itemKey}
+                    style={{
+                      padding: '0.5rem 1rem',
+                      backgroundColor: tieneClasesPendientes ? colors.success : colors.gray[300],
+                      color: colors.white,
+                      border: 'none',
+                      borderRadius: '6px',
+                      cursor: tieneClasesPendientes ? 'pointer' : 'not-allowed',
+                      fontSize: '0.8rem',
+                      fontWeight: '500',
+                      opacity: inscribiendo === itemKey ? 0.7 : 1
+                    }}
+                  >
+                    {inscribiendo === itemKey ? 'Reservando...' : 'Reservar'}
+                  </button>
+                )}
+                <button
+                  onClick={() => handleDescartarAviso(aviso.id)}
+                  title="Descartar aviso"
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: colors.gray[400], padding: '0.25rem' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div style={{
         display: 'grid',
