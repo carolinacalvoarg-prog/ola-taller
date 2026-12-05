@@ -38,6 +38,8 @@ public class TurnosController : ControllerBase
                 t.UsarFechasManuales,
                 t.FechaDesde,
                 t.FechaHasta,
+                t.CuposNuevos,
+                t.CuposDesde,
                 TallerId = t.TallerId,
                 TallerNombre = t.Taller != null ? t.Taller.Nombre : null,
                 Profesor = t.Profesor != null ? new
@@ -48,9 +50,6 @@ public class TurnosController : ControllerBase
                 } : null,
                 // Ocupados hoy (las inscripciones programadas a futuro se cuentan por fecha en ProximasFechas)
                 CuposOcupados = t.Inscripciones.Count(i => i.Activa
-                    && (i.FechaDesde == null || i.FechaDesde <= hoyVigencia)
-                    && (i.FechaHasta == null || i.FechaHasta >= hoyVigencia)),
-                CuposDisponibles = t.CuposMaximos - t.Inscripciones.Count(i => i.Activa
                     && (i.FechaDesde == null || i.FechaDesde <= hoyVigencia)
                     && (i.FechaHasta == null || i.FechaHasta >= hoyVigencia)),
             })
@@ -78,11 +77,15 @@ public class TurnosController : ControllerBase
             t.UsarFechasManuales,
             t.FechaDesde,
             t.FechaHasta,
+            t.CuposNuevos,
+            t.CuposDesde,
             t.TallerId,
             t.TallerNombre,
             t.Profesor,
             t.CuposOcupados,
-            t.CuposDisponibles,
+            // Cupo y lugares de hoy (si hay un cambio de cupo programado, ProximasFechas lo aplica por fecha)
+            CuposHoy = CuposEn(t.CuposMaximos, t.CuposNuevos, t.CuposDesde, hoyVigencia),
+            CuposDisponibles = CuposEn(t.CuposMaximos, t.CuposNuevos, t.CuposDesde, hoyVigencia) - t.CuposOcupados,
             FechasManuales = fechasPorTurno.ContainsKey(t.Id)
                 ? fechasPorTurno[t.Id].Select(f => new TurnoFechaItem { Id = f.Id, Fecha = f.Fecha }).ToList()
                 : emptyFechas
@@ -171,7 +174,7 @@ public class TurnosController : ControllerBase
                         return (object)new
                         {
                             Fecha = fecha,
-                            CuposDisponibles = t.CuposMaximos - InscriptosEn(t.Id, fecha) + ausencias - recuperaciones
+                            CuposDisponibles = CuposEn(t.CuposMaximos, t.CuposNuevos, t.CuposDesde, fecha) - InscriptosEn(t.Id, fecha) + ausencias - recuperaciones
                         };
                     })
                     .ToList();
@@ -198,7 +201,7 @@ public class TurnosController : ControllerBase
                         fechas.Add(new
                         {
                             Fecha = actual,
-                            CuposDisponibles = t.CuposMaximos - InscriptosEn(t.Id, actual) + ausencias - recuperaciones
+                            CuposDisponibles = CuposEn(t.CuposMaximos, t.CuposNuevos, t.CuposDesde, actual) - InscriptosEn(t.Id, actual) + ausencias - recuperaciones
                         });
                     }
                     actual = actual.AddDays(7);
@@ -216,10 +219,13 @@ public class TurnosController : ControllerBase
                 t.UsarFechasManuales,
                 t.FechaDesde,
                 t.FechaHasta,
+                t.CuposNuevos,
+                t.CuposDesde,
                 t.TallerId,
                 t.TallerNombre,
                 t.Profesor,
                 t.CuposOcupados,
+                t.CuposHoy,
                 t.CuposDisponibles,
                 t.FechasManuales,
                 ProximasFechas = fechas
@@ -430,7 +436,27 @@ public class TurnosController : ControllerBase
     {
         turno.FechaDesde = Vigencia.Dia(turno.FechaDesde);
         turno.FechaHasta = Vigencia.Dia(turno.FechaHasta);
+
+        // Cambio de cupo programado: los dos datos van juntos; si la fecha ya llegó, pasa a ser el cupo normal.
+        if (!turno.CuposNuevos.HasValue || !turno.CuposDesde.HasValue)
+        {
+            turno.CuposNuevos = null;
+            turno.CuposDesde = null;
+        }
+        else
+        {
+            turno.CuposDesde = Vigencia.Dia(turno.CuposDesde);
+            if (turno.CuposDesde.Value <= TimeHelper.HoyArgentina())
+            {
+                turno.CuposMaximos = turno.CuposNuevos.Value;
+                turno.CuposNuevos = null;
+                turno.CuposDesde = null;
+            }
+        }
     }
+
+    private static int CuposEn(int cuposMaximos, int? cuposNuevos, DateTime? cuposDesde, DateTime fecha) =>
+        cuposNuevos.HasValue && cuposDesde.HasValue && fecha.Date >= cuposDesde.Value.Date ? cuposNuevos.Value : cuposMaximos;
 
     private bool TurnoExists(int id)
     {

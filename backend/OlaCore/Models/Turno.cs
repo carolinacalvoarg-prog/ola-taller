@@ -25,6 +25,11 @@ public class Turno
     public DateTime? FechaDesde { get; set; }
     public DateTime? FechaHasta { get; set; }
 
+    // Cambio de cupo programado (opcional): desde CuposDesde (inclusive) el cupo pasa a ser CuposNuevos.
+    // Antes de esa fecha sigue valiendo CuposMaximos.
+    public int? CuposNuevos { get; set; }
+    public DateTime? CuposDesde { get; set; }
+
     // Relaciones
     public ICollection<Inscripcion> Inscripciones { get; set; } = new List<Inscripcion>();
     public ICollection<Asistencia> Asistencias { get; set; } = new List<Asistencia>();

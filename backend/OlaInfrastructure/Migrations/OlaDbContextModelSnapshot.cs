@@ -486,7 +486,13 @@ namespace OlaInfrastructure.Migrations
                     b.Property<bool>("Activo")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("CuposDesde")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("CuposMaximos")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("CuposNuevos")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("DiaSemana")

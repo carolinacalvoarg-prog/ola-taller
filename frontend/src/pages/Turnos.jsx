@@ -32,6 +32,8 @@ function Turnos() {
     usarFechasManuales: false,
     fechaDesde: '',
     fechaHasta: '',
+    cuposNuevos: '',
+    cuposDesde: '',
   });
   const [nuevoTallerNombre, setNuevoTallerNombre] = useState('');
   const [showNuevoTaller, setShowNuevoTaller] = useState(false);
@@ -91,6 +93,8 @@ function Turnos() {
       usarFechasManuales: false,
       fechaDesde: '',
       fechaHasta: '',
+      cuposNuevos: '',
+      cuposDesde: '',
     });
     setEditingTurno(null);
     setShowForm(false);
@@ -110,11 +114,15 @@ function Turnos() {
 
   const handleEdit = (turno) => {
     setEditingTurno(turno);
+    // Si el cambio de cupo programado ya llegó, mostrarlo como cupo actual
+    const cambioCupoVencido = turno.cuposNuevos != null && soloFecha(turno.cuposDesde) && soloFecha(turno.cuposDesde) <= hoyStr();
     setFormData({
       diaSemana: turno.diaSemana,
       horaInicio: turno.horaInicio.substring(0, 5),
       horaFin: turno.horaFin.substring(0, 5),
-      cuposMaximos: turno.cuposMaximos,
+      cuposMaximos: cambioCupoVencido ? turno.cuposNuevos : turno.cuposMaximos,
+      cuposNuevos: !cambioCupoVencido && turno.cuposNuevos != null ? turno.cuposNuevos : '',
+      cuposDesde: !cambioCupoVencido ? (soloFecha(turno.cuposDesde) || '') : '',
       tallerId: turno.tallerId ?? '',
       usarFechasManuales: turno.usarFechasManuales ?? false,
       fechaDesde: soloFecha(turno.fechaDesde) || '',
@@ -182,6 +190,10 @@ function Turnos() {
   };
 
   const saveTurno = async () => {
+    if ((formData.cuposNuevos === '') !== (formData.cuposDesde === '')) {
+      showToast('Para cambiar el cupo más adelante completá el cupo nuevo y la fecha', 'error');
+      return;
+    }
     if (formData.fechaDesde && formData.fechaHasta && formData.fechaHasta < formData.fechaDesde) {
       showToast('La última clase no puede ser anterior a la primera', 'error');
       return;
@@ -196,6 +208,8 @@ function Turnos() {
         usarFechasManuales: formData.usarFechasManuales,
         fechaDesde: formData.fechaDesde || null,
         fechaHasta: formData.fechaHasta || null,
+        cuposNuevos: formData.cuposNuevos !== '' ? parseInt(formData.cuposNuevos) : null,
+        cuposDesde: formData.cuposDesde || null,
       };
 
       if (editingTurno) {
@@ -450,7 +464,7 @@ function Turnos() {
               resetForm();
             } else {
               setEditingTurno(null);
-              setFormData({ diaSemana: 1, horaInicio: '09:00', horaFin: '11:00', cuposMaximos: 8, tallerId: '', usarFechasManuales: false, fechaDesde: '', fechaHasta: '' });
+              setFormData({ diaSemana: 1, horaInicio: '09:00', horaFin: '11:00', cuposMaximos: 8, tallerId: '', usarFechasManuales: false, fechaDesde: '', fechaHasta: '', cuposNuevos: '', cuposDesde: '' });
               setFechasManuales([]);
               setShowForm(true);
             }
@@ -627,8 +641,43 @@ function Turnos() {
                   />
                 </div>
               </div>
+              {editingTurno && formData.fechaDesde && formData.fechaDesde > hoyStr() && (
+                <p style={{ fontSize: '0.8rem', color: colors.error, marginTop: '0.5rem', fontWeight: 500 }}>
+                  Ojo: esta clase ya existe. Con primera clase el {formatoCorto(formData.fechaDesde)}, no se va a dictar ni a mostrar antes de esa fecha.
+                  Si querés cambiar el cupo o las alumnas desde una fecha, dejá este campo vacío y usá "Cambiar el cupo a partir del" o el botón de cambio en cada alumna.
+                </p>
+              )}
               <p style={{ fontSize: '0.75rem', color: colors.gray[500], marginTop: '0.375rem' }}>
                 Dejalas vacías si la clase sigue igual. Por ejemplo, si una clase termina en diciembre, poné la última clase de diciembre: desde enero no aparece en el calendario ni se puede reservar para recuperar.
+              </p>
+            </div>
+
+            {/* Cambio de cupo programado */}
+            <div style={{ marginBottom: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                <div>
+                  <label style={labelStyle}>Cambiar el cupo a partir del (opcional)</label>
+                  <input
+                    type="date"
+                    min={hoyStr()}
+                    value={formData.cuposDesde}
+                    onChange={(e) => setFormData({ ...formData, cuposDesde: e.target.value })}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Cupo nuevo</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={formData.cuposNuevos}
+                    onChange={(e) => setFormData({ ...formData, cuposNuevos: e.target.value })}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+              <p style={{ fontSize: '0.75rem', color: colors.gray[500], marginTop: '0.375rem' }}>
+                Hasta el día anterior sigue valiendo el cupo de arriba. Sirve para sumar (o sacar) lugares desde el mes que viene sin liberar lugares para recuperar este mes.
               </p>
             </div>
 
@@ -857,7 +906,7 @@ function Turnos() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.5rem' }}>
                   <span style={{ color: colors.gray[600] }}>Cupos:</span>
                   <span style={{ fontWeight: '500', color: colors.gray[900] }}>
-                    {turno.cuposOcupados || 0} / {turno.cuposMaximos}
+                    {turno.cuposOcupados || 0} / {turno.cuposHoy ?? turno.cuposMaximos}
                   </span>
                 </div>
                 <div style={{ width: '100%', backgroundColor: colors.gray[200], borderRadius: '999px', height: '8px', overflow: 'hidden' }}>
@@ -865,7 +914,7 @@ function Turnos() {
                     backgroundColor: colors.primary,
                     height: '100%',
                     borderRadius: '999px',
-                    width: `${((turno.cuposOcupados || 0) / turno.cuposMaximos) * 100}%`,
+                    width: `${Math.min(100, ((turno.cuposOcupados || 0) / (turno.cuposHoy ?? turno.cuposMaximos)) * 100)}%`,
                     transition: 'width 0.3s'
                   }} />
                 </div>
@@ -877,6 +926,11 @@ function Turnos() {
                 }}>
                   {turno.cuposDisponibles ?? turno.cuposMaximos} cupos disponibles
                 </div>
+                {turno.cuposNuevos != null && soloFecha(turno.cuposDesde) > hoyStr() && (
+                  <div style={{ fontSize: '0.75rem', color: colors.gray[600], marginTop: '0.25rem' }}>
+                    Desde el {formatoCorto(turno.cuposDesde)} el cupo pasa a {turno.cuposNuevos}
+                  </div>
+                )}
               </div>
             </Card>
           ))}
