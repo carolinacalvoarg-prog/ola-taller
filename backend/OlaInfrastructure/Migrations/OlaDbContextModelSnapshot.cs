@@ -140,6 +140,9 @@ namespace OlaInfrastructure.Migrations
                     b.Property<DateTime>("Fecha")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("GeneraRecuperacion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("InscripcionId")
                         .HasColumnType("INTEGER");
 

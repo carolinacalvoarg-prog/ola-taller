@@ -174,25 +174,41 @@ function Calendario() {
   }, [turnos, misClasesPorFecha, misRecuperacionesPorFecha]);
 
   // Handlers alumno
-  const handleCancelar = async (inscripcionId, fecha) => {
+  const handleCancelar = async (inscripcionId, fecha, sinRecuperacion = false) => {
+    if (sinRecuperacion && !window.confirm(
+      `Faltan menos de ${horasAnticipacion}hs para la clase. Podés cancelar y tu lugar queda libre para otra persona, pero NO se suma una clase a recuperar.\n\n¿Querés cancelar igual?`
+    )) {
+      return;
+    }
     try {
       setCancelandoId(inscripcionId);
-      await inscripcionesService.cancelarProximas(inscripcionId, 1, fecha);
-      setToastAndClose('Clase cancelada. Se agregó una clase a recuperar.');
+      const res = await inscripcionesService.cancelarProximas(inscripcionId, 1, fecha);
+      const sumoRecuperacion = (res.data?.cantidadConRecuperacion ?? 1) > 0;
+      setToastAndClose(sumoRecuperacion
+        ? 'Clase cancelada. Se agregó una clase a recuperar.'
+        : 'Clase cancelada. Por cancelar con poca anticipación no se suma clase a recuperar.');
       fetchDatos();
     } catch (error) {
       console.error('Error al cancelar:', error);
-      setToastAndClose(error.response?.data?.message || 'Error al cancelar la clase', 'error');
+      setToastAndClose(error.response?.data?.message || (typeof error.response?.data === 'string' && error.response.data) || 'Error al cancelar la clase', 'error');
     } finally {
       setCancelandoId(null);
     }
   };
 
-  const handleCancelarRecuperacion = async (recupId) => {
+  const handleCancelarRecuperacion = async (recupId, sinDevolucion = false) => {
+    if (sinDevolucion && !window.confirm(
+      `Faltan menos de ${horasAnticipacion}hs para la clase. Podés cancelar y el lugar queda libre, pero NO se te devuelve la clase a recuperar.\n\n¿Querés cancelar igual?`
+    )) {
+      return;
+    }
     try {
       setCancelandoId(recupId);
-      await inscripcionesService.cancelarRecuperacion(recupId);
-      setToastAndClose('Recuperacion cancelada. Se devolvio la clase pendiente.');
+      const res = await inscripcionesService.cancelarRecuperacion(recupId);
+      const devuelve = res.data?.devuelveRecuperacion ?? true;
+      setToastAndClose(devuelve
+        ? 'Recuperación cancelada. Se devolvió la clase pendiente.'
+        : 'Recuperación cancelada. Por cancelar con poca anticipación no se devuelve la clase.');
       fetchDatos();
     } catch (error) {
       console.error('Error al cancelar recuperacion:', error);
@@ -592,7 +608,8 @@ function Calendario() {
                             fechaClase.setHours(h, m, 0, 0);
                           }
                           const horasRestantes = (fechaClase - new Date()) / (1000 * 60 * 60);
-                          const puedeCancelar = horasRestantes >= horasAnticipacion;
+                          const puedeCancelar = horasRestantes > 0;
+                          const sinRecuperacion = puedeCancelar && horasRestantes < horasAnticipacion;
                           const estaCancelando = cancelandoId === c.inscripcionId;
 
                           return (
@@ -607,13 +624,17 @@ function Calendario() {
                                 {c.horaInicio}
                               </span>
                               <button
-                                onClick={(e) => { e.stopPropagation(); handleCancelar(c.inscripcionId, c.fechaStr); }}
+                                onClick={(e) => { e.stopPropagation(); handleCancelar(c.inscripcionId, c.fechaStr, sinRecuperacion); }}
                                 disabled={!puedeCancelar || estaCancelando}
-                                title={puedeCancelar ? 'Cancelar clase' : `Requiere ${horasAnticipacion}hs de anticipación`}
+                                title={!puedeCancelar
+                                  ? 'La clase ya comenzó'
+                                  : sinRecuperacion
+                                    ? `Cancelar clase (faltan menos de ${horasAnticipacion}hs: no suma clase a recuperar)`
+                                    : 'Cancelar clase'}
                                 style={{
                                   width: 16, height: 16, padding: 0,
                                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                  backgroundColor: puedeCancelar ? colors.error : colors.gray[300],
+                                  backgroundColor: !puedeCancelar ? colors.gray[300] : sinRecuperacion ? colors.warning : colors.error,
                                   color: colors.white,
                                   border: 'none', borderRadius: '50%',
                                   cursor: puedeCancelar ? 'pointer' : 'not-allowed',
@@ -654,7 +675,8 @@ function Calendario() {
                             fechaRecup.setHours(h, m, 0, 0);
                           }
                           const horasRest = (fechaRecup - new Date()) / (1000 * 60 * 60);
-                          const puedeCancelarRecup = horasRest >= horasAnticipacion;
+                          const puedeCancelarRecup = horasRest > 0;
+                          const sinDevolucion = puedeCancelarRecup && horasRest < horasAnticipacion;
                           return (
                             <div key={`recup-${i}`} style={{
                               display: 'flex', alignItems: 'center', gap: '2px', fontSize: '0.6rem'
@@ -670,13 +692,17 @@ function Calendario() {
                                 {r.horaInicio}
                               </span>
                               <button
-                                onClick={(e) => { e.stopPropagation(); handleCancelarRecuperacion(r.recupId); }}
+                                onClick={(e) => { e.stopPropagation(); handleCancelarRecuperacion(r.recupId, sinDevolucion); }}
                                 disabled={!puedeCancelarRecup}
-                                title={puedeCancelarRecup ? 'Cancelar recuperacion' : `Requiere ${horasAnticipacion}hs`}
+                                title={!puedeCancelarRecup
+                                  ? 'La clase ya comenzó'
+                                  : sinDevolucion
+                                    ? `Cancelar recuperación (faltan menos de ${horasAnticipacion}hs: no se devuelve la clase)`
+                                    : 'Cancelar recuperación'}
                                 style={{
                                   width: 16, height: 16, padding: 0,
                                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                  backgroundColor: puedeCancelarRecup ? colors.error : colors.gray[300],
+                                  backgroundColor: !puedeCancelarRecup ? colors.gray[300] : sinDevolucion ? colors.warning : colors.error,
                                   color: colors.white,
                                   border: 'none', borderRadius: '50%',
                                   cursor: puedeCancelarRecup ? 'pointer' : 'not-allowed',

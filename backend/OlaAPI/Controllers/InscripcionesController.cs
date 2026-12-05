@@ -49,6 +49,87 @@ public class InscripcionesController : ControllerBase
         return new DateTime(desde.Year, desde.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(meses + 1);
     }
 
+    private const string ClaveHorasAnticipacion = "HorasAnticipacionCancelacion";
+    private const int HorasAnticipacionPorDefecto = 24;
+
+    /// <summary>Horas mínimas de anticipación para que una cancelación sume (o devuelva) una clase a recuperar.</summary>
+    private async Task<int> GetHorasAnticipacionAsync()
+    {
+        var config = await _context.ConfiguracionesSistema.FirstOrDefaultAsync(c => c.Clave == ClaveHorasAnticipacion);
+        return config != null && int.TryParse(config.Valor, out var horas) && horas >= 0
+            ? horas
+            : HorasAnticipacionPorDefecto;
+    }
+
+    /// <summary>Fecha y hora (Argentina) en que empieza la clase.</summary>
+    private static DateTime InicioClase(DateTime fecha, TimeSpan horaInicio) =>
+        DateTime.SpecifyKind(fecha.Date + horaInicio, DateTimeKind.Unspecified);
+
+    /// <summary>
+    /// Si el alumno tiene inscripción activa en el turno y una ausencia para esa fecha, la "des-cancela"
+    /// (vuelve a ocupar su lugar). Devuelve null si no hay nada que des-cancelar.
+    /// </summary>
+    private async Task<ActionResult<object>?> TryDesCancelarAsync(Alumno alumno, CreateRecuperacionDto dto)
+    {
+        var fechaClase = DateTime.SpecifyKind(dto.Fecha.Date, DateTimeKind.Utc);
+        var fechaSiguiente = fechaClase.AddDays(1);
+
+        var inscripcionPropia = await _context.Inscripciones
+            .Include(i => i.Turno)
+            .FirstOrDefaultAsync(i => i.AlumnoId == dto.AlumnoId && i.TurnoId == dto.TurnoId && i.Activa);
+        if (inscripcionPropia == null)
+            return null;
+
+        var ausencia = await _context.AusenciasProgramadas
+            .FirstOrDefaultAsync(a => a.InscripcionId == inscripcionPropia.Id
+                && a.Fecha >= fechaClase && a.Fecha < fechaSiguiente);
+        if (ausencia == null)
+            return BadRequest("El alumno ya está inscripto en este turno para esa fecha.");
+
+        // Si la cancelación sumó una clase a recuperar, volver a la clase la consume.
+        if (ausencia.GeneraRecuperacion && alumno.ClasesPendientesRecuperar <= 0)
+            return BadRequest("El alumno no tiene clases pendientes de recuperar.");
+
+        // El lugar liberado pudo haberlo ocupado otra persona: verificar cupo.
+        var turno = inscripcionPropia.Turno!;
+        var inscripcionesActivas = await _context.Inscripciones
+            .CountAsync(i => i.TurnoId == dto.TurnoId && i.Activa);
+        var ausenciasEnFecha = await _context.AusenciasProgramadas
+            .Include(a => a.Inscripcion)
+            .CountAsync(a => a.Inscripcion!.TurnoId == dto.TurnoId
+                          && a.Inscripcion.Activa
+                          && a.Fecha >= fechaClase && a.Fecha < fechaSiguiente);
+        var recuperacionesEnFecha = await _context.RecuperacionesProgramadas
+            .CountAsync(r => r.TurnoId == dto.TurnoId && r.Fecha >= fechaClase && r.Fecha < fechaSiguiente);
+        if (turno.CuposMaximos - inscripcionesActivas + ausenciasEnFecha - recuperacionesEnFecha <= 0)
+            return BadRequest("Ya no hay lugar en esta clase.");
+
+        _context.AusenciasProgramadas.Remove(ausencia);
+        if (ausencia.GeneraRecuperacion)
+            alumno.ClasesPendientesRecuperar--;
+
+        _context.Actividades.Add(new Actividad
+        {
+            Tipo = "recuperacion",
+            AlumnoId = dto.AlumnoId,
+            TurnoId = dto.TurnoId,
+            Fecha = DateTime.UtcNow,
+            FechaClase = fechaClase
+        });
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            Id = 0,
+            dto.AlumnoId,
+            dto.TurnoId,
+            Fecha = fechaClase,
+            FechaRegistro = DateTime.UtcNow,
+            ClasesPendientesRecuperar = alumno.ClasesPendientesRecuperar
+        });
+    }
+
     /// <summary>Obtiene las próximas N fechas de clase para un turno, excluyendo días sin clase y (opcional) ausencias de la inscripción.</summary>
     private async Task<List<DateTime>> GetProximasFechasClaseAsync(int turnoId, int? inscripcionId, DateTime desde, int cantidad)
     {
@@ -237,6 +318,11 @@ public class InscripcionesController : ControllerBase
         if (alumno == null)
             return NotFound("Alumno no encontrado.");
 
+        // Volver a una clase propia cancelada ("des-cancelar") no pasa por la validación de recuperaciones.
+        var desCancelacion = await TryDesCancelarAsync(alumno, dto);
+        if (desCancelacion != null)
+            return desCancelacion;
+
         if (alumno.ClasesPendientesRecuperar <= 0)
             return BadRequest("El alumno no tiene clases pendientes de recuperar.");
 
@@ -267,6 +353,7 @@ public class InscripcionesController : ControllerBase
                 .Include(a => a.Inscripcion)
                     .ThenInclude(i => i!.Turno)
                 .CountAsync(a => a.Inscripcion!.AlumnoId == dto.AlumnoId
+                               && a.GeneraRecuperacion
                                && a.Inscripcion.Activa
                                && a.Inscripcion.Turno!.TallerId.HasValue
                                && grupoTallerIds.Contains(a.Inscripcion.Turno.TallerId!.Value));
@@ -296,46 +383,6 @@ public class InscripcionesController : ControllerBase
         var fechaRecuperacion = DateTime.SpecifyKind(dto.Fecha.Date, DateTimeKind.Utc);
         var fechaSiguiente = fechaRecuperacion.AddDays(1);
 
-        // Si el alumno tiene inscripción activa en este turno y una ausencia para esta fecha,
-        // es un "des-cancelar": simplemente eliminar la ausencia
-        var inscripcionPropia = await _context.Inscripciones
-            .FirstOrDefaultAsync(i => i.AlumnoId == dto.AlumnoId && i.TurnoId == dto.TurnoId && i.Activa);
-
-        if (inscripcionPropia != null)
-        {
-            var ausencia = await _context.AusenciasProgramadas
-                .FirstOrDefaultAsync(a => a.InscripcionId == inscripcionPropia.Id
-                    && a.Fecha >= fechaRecuperacion && a.Fecha < fechaSiguiente);
-
-            if (ausencia != null)
-            {
-                _context.AusenciasProgramadas.Remove(ausencia);
-                alumno.ClasesPendientesRecuperar--;
-
-                _context.Actividades.Add(new Actividad
-                {
-                    Tipo = "recuperacion",
-                    AlumnoId = dto.AlumnoId,
-                    TurnoId = dto.TurnoId,
-                    Fecha = DateTime.UtcNow,
-                    FechaClase = fechaRecuperacion
-                });
-
-                await _context.SaveChangesAsync();
-
-                return Ok(new
-                {
-                    Id = 0,
-                    dto.AlumnoId,
-                    dto.TurnoId,
-                    Fecha = fechaRecuperacion,
-                    FechaRegistro = DateTime.UtcNow,
-                    ClasesPendientesRecuperar = alumno.ClasesPendientesRecuperar
-                });
-            }
-
-            return BadRequest("Ya estás inscripta en este turno para esa fecha.");
-        }
 
         // Verificar que no exista ya una recuperación para este alumno/turno/fecha
         var yaExiste = await _context.RecuperacionesProgramadas
@@ -399,6 +446,11 @@ public class InscripcionesController : ControllerBase
         if (alumno == null)
             return NotFound("Alumno no encontrado.");
 
+        // Volver a una clase propia cancelada ("des-cancelar") no pasa por la validación de recuperaciones.
+        var desCancelacion = await TryDesCancelarAsync(alumno, dto);
+        if (desCancelacion != null)
+            return desCancelacion;
+
         if (alumno.ClasesPendientesRecuperar <= 0)
             return BadRequest("El alumno no tiene clases pendientes de recuperar.");
 
@@ -412,42 +464,6 @@ public class InscripcionesController : ControllerBase
         var fechaRecuperacion = DateTime.SpecifyKind(dto.Fecha.Date, DateTimeKind.Utc);
         var fechaSiguiente = fechaRecuperacion.AddDays(1);
 
-        // Si el alumno tiene inscripción activa en este turno y una ausencia para esta fecha → des-cancelar
-        var inscripcionPropia = await _context.Inscripciones
-            .FirstOrDefaultAsync(i => i.AlumnoId == dto.AlumnoId && i.TurnoId == dto.TurnoId && i.Activa);
-
-        if (inscripcionPropia != null)
-        {
-            var ausencia = await _context.AusenciasProgramadas
-                .FirstOrDefaultAsync(a => a.InscripcionId == inscripcionPropia.Id
-                    && a.Fecha >= fechaRecuperacion && a.Fecha < fechaSiguiente);
-
-            if (ausencia != null)
-            {
-                _context.AusenciasProgramadas.Remove(ausencia);
-                alumno.ClasesPendientesRecuperar--;
-                _context.Actividades.Add(new Actividad
-                {
-                    Tipo = "recuperacion",
-                    AlumnoId = dto.AlumnoId,
-                    TurnoId = dto.TurnoId,
-                    Fecha = DateTime.UtcNow,
-                    FechaClase = fechaRecuperacion
-                });
-                await _context.SaveChangesAsync();
-                return Ok(new
-                {
-                    Id = 0,
-                    dto.AlumnoId,
-                    dto.TurnoId,
-                    Fecha = fechaRecuperacion,
-                    FechaRegistro = DateTime.UtcNow,
-                    ClasesPendientesRecuperar = alumno.ClasesPendientesRecuperar
-                });
-            }
-
-            return BadRequest("El alumno ya está inscripto en este turno para esa fecha.");
-        }
 
         var yaExiste = await _context.RecuperacionesProgramadas
             .AnyAsync(r => r.AlumnoId == dto.AlumnoId && r.TurnoId == dto.TurnoId && r.Fecha == fechaRecuperacion);
@@ -592,15 +608,25 @@ public class InscripcionesController : ControllerBase
     {
         var recuperacion = await _context.RecuperacionesProgramadas
             .Include(r => r.Alumno)
+            .Include(r => r.Turno)
             .FirstOrDefaultAsync(r => r.Id == id);
 
         if (recuperacion == null)
             return NotFound("Recuperación no encontrada.");
 
+        // Siempre se puede cancelar antes de que empiece la clase. La clase a recuperar
+        // solo se devuelve si se cancela con la anticipación configurada.
+        var ahora = TimeHelper.AhoraArgentina();
+        var inicio = InicioClase(recuperacion.Fecha, recuperacion.Turno?.HoraInicio ?? TimeSpan.Zero);
+        if (inicio <= ahora)
+            return BadRequest("La clase ya comenzó, no se puede cancelar.");
+
+        var horasAnticipacion = await GetHorasAnticipacionAsync();
+        var devuelveRecuperacion = (inicio - ahora).TotalHours >= horasAnticipacion;
+
         _context.RecuperacionesProgramadas.Remove(recuperacion);
 
-        // Devolver la clase pendiente de recuperar
-        if (recuperacion.Alumno != null)
+        if (devuelveRecuperacion && recuperacion.Alumno != null)
             recuperacion.Alumno.ClasesPendientesRecuperar++;
 
         _context.Actividades.Add(new Actividad
@@ -614,7 +640,12 @@ public class InscripcionesController : ControllerBase
 
         await _context.SaveChangesAsync();
 
-        return NoContent();
+        return Ok(new
+        {
+            DevuelveRecuperacion = devuelveRecuperacion,
+            HorasAnticipacion = horasAnticipacion,
+            ClasesPendientesRecuperar = recuperacion.Alumno?.ClasesPendientesRecuperar ?? 0
+        });
     }
 
     // POST: api/Inscripciones/cancelar-proximas
@@ -634,6 +665,8 @@ public class InscripcionesController : ControllerBase
             return BadRequest("La inscripción no está activa.");
 
         var hoy = TimeHelper.HoyArgentina();
+        var ahora = TimeHelper.AhoraArgentina();
+        var horaInicio = inscripcion.Turno?.HoraInicio ?? TimeSpan.Zero;
 
         List<DateTime> fechas;
         if (dto.Fecha.HasValue)
@@ -642,6 +675,8 @@ public class InscripcionesController : ControllerBase
             var fechaEspecifica = dto.Fecha.Value.Date;
             if (fechaEspecifica < hoy)
                 return BadRequest("No se puede cancelar una fecha pasada.");
+            if (InicioClase(fechaEspecifica, horaInicio) <= ahora)
+                return BadRequest("La clase ya comenzó, no se puede cancelar.");
 
             var yaAusente = await _context.AusenciasProgramadas
                 .AnyAsync(a => a.InscripcionId == inscripcion.Id && a.Fecha.Date == fechaEspecifica);
@@ -652,23 +687,36 @@ public class InscripcionesController : ControllerBase
         }
         else
         {
-            fechas = await GetProximasFechasClaseAsync(inscripcion.TurnoId, inscripcion.Id, hoy, dto.Cantidad);
+            // Pedir una de más por si la de hoy ya empezó
+            fechas = (await GetProximasFechasClaseAsync(inscripcion.TurnoId, inscripcion.Id, hoy, dto.Cantidad + 1))
+                .Where(f => InicioClase(f, horaInicio) > ahora)
+                .Take(dto.Cantidad)
+                .ToList();
         }
 
         if (fechas.Count == 0)
             return BadRequest("No hay fechas de clase próximas para cancelar.");
 
+        // Siempre se puede cancelar (el lugar se libera). La clase a recuperar solo se suma
+        // si se cancela con al menos HorasAnticipacionCancelacion horas de anticipación.
+        var horasAnticipacion = await GetHorasAnticipacionAsync();
+        var conRecuperacion = 0;
         foreach (var fecha in fechas)
         {
+            var generaRecuperacion = (InicioClase(fecha, horaInicio) - ahora).TotalHours >= horasAnticipacion;
+            if (generaRecuperacion)
+                conRecuperacion++;
+
             _context.AusenciasProgramadas.Add(new AusenciaProgramada
             {
                 InscripcionId = inscripcion.Id,
-                Fecha = DateTime.SpecifyKind(fecha, DateTimeKind.Utc)
+                Fecha = DateTime.SpecifyKind(fecha, DateTimeKind.Utc),
+                GeneraRecuperacion = generaRecuperacion
             });
         }
 
         if (inscripcion.Alumno != null)
-            inscripcion.Alumno.ClasesPendientesRecuperar += fechas.Count;
+            inscripcion.Alumno.ClasesPendientesRecuperar += conRecuperacion;
 
         foreach (var fechaCancelada in fechas)
         {
@@ -688,6 +736,9 @@ public class InscripcionesController : ControllerBase
         {
             InscripcionId = inscripcion.Id,
             CantidadCancelada = fechas.Count,
+            CantidadConRecuperacion = conRecuperacion,
+            CantidadSinRecuperacion = fechas.Count - conRecuperacion,
+            HorasAnticipacion = horasAnticipacion,
             Fechas = fechas,
             ClasesPendientesRecuperar = inscripcion.Alumno?.ClasesPendientesRecuperar ?? 0
         });

@@ -134,7 +134,7 @@ function Administracion() {
 
   const getConfigLabel = (clave) => {
     const labels = {
-      'HorasAnticipacionCancelacion': 'Horas de anticipacion para cancelar clase',
+      'HorasAnticipacionCancelacion': 'Horas de anticipacion para que la cancelacion sume clase a recuperar',
       'MesesAnticipacionCancelacion': 'Meses hacia adelante en los que se pueden cancelar clases'
     };
     return labels[clave] || clave;
