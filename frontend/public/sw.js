@@ -12,7 +12,12 @@ self.addEventListener('push', (event) => {
   }
 
   const title = data.title || 'Ola Taller';
-  event.waitUntil(
+
+  // Si el portal está abierto, que recargue los avisos sin esperar a que refresquen
+  const avisarVentanas = self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then((ventanas) => ventanas.forEach((v) => v.postMessage({ tipo: 'push', data })));
+
+  event.waitUntil(Promise.all([avisarVentanas,
     self.registration.showNotification(title, {
       body: data.body || '',
       icon: '/icons/icon-192.png',
@@ -20,8 +25,8 @@ self.addEventListener('push', (event) => {
       tag: data.tag || undefined,
       renotify: Boolean(data.tag),
       data: { url: data.url || '/' },
-    })
-  );
+    }),
+  ]));
 });
 
 self.addEventListener('notificationclick', (event) => {

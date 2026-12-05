@@ -117,6 +117,7 @@ public class PushBackgroundService : BackgroundService
             }
         }
 
+        _logger.LogInformation("Push enviado al alumno {AlumnoId} ({Cantidad} dispositivo/s): {Titulo}", push.AlumnoId, suscripciones.Count, push.Titulo);
         if (vencidas) await db.SaveChangesAsync(ct);
     }
 }

@@ -24,6 +24,28 @@ function PortalAlumno() {
     fetchData();
   }, [user]);
 
+  // Recargar los avisos sin refrescar la página: cuando llega un push con el portal abierto,
+  // cuando la alumna vuelve a la pestaña y cada 2 minutos.
+  useEffect(() => {
+    if (!user?.alumnoId) return;
+    const recargarAvisos = () => {
+      notificacionesService.getByAlumno(user.alumnoId)
+        .then(res => setAvisos(res.data || []))
+        .catch(() => {});
+    };
+    const alVolver = () => { if (document.visibilityState === 'visible') recargarAvisos(); };
+    const alRecibirPush = (event) => { if (event.data?.tipo === 'push') recargarAvisos(); };
+
+    document.addEventListener('visibilitychange', alVolver);
+    navigator.serviceWorker?.addEventListener('message', alRecibirPush);
+    const intervalo = setInterval(recargarAvisos, 120000);
+    return () => {
+      document.removeEventListener('visibilitychange', alVolver);
+      navigator.serviceWorker?.removeEventListener('message', alRecibirPush);
+      clearInterval(intervalo);
+    };
+  }, [user]);
+
   const fetchData = async () => {
     if (!user?.alumnoId) {
       setLoading(false);
