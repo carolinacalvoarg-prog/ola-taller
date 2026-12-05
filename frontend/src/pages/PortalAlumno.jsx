@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Calendar, UserCheck, Clock, AlertCircle, CheckCircle, Bell, X } from 'lucide-react';
 import Card from '../components/Card';
 import Toast from '../components/Toast';
+import ActivarAvisos from '../components/ActivarAvisos';
 import { colors } from '../styles/colors';
 import { turnosService, inscripcionesService, alumnosService, configuracionService, notificacionesService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -228,6 +229,8 @@ function PortalAlumno() {
       }}>
         Mi Panel
       </h2>
+
+      <ActivarAvisos alumnoId={user.alumnoId} onMensaje={showToast} />
 
       {/* Avisos de lugares liberados */}
       {avisos.length > 0 && (

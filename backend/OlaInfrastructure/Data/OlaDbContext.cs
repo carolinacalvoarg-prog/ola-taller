@@ -25,6 +25,7 @@ public class OlaDbContext : DbContext
     public DbSet<TurnoFecha> TurnoFechas { get; set; }
     public DbSet<TallerRecuperacionPermitida> TalleresRecuperacionPermitida { get; set; }
     public DbSet<Notificacion> Notificaciones { get; set; }
+    public DbSet<PushSuscripcion> PushSuscripciones { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -236,6 +237,21 @@ public class OlaDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AlumnoId, e.Leida });
             entity.HasIndex(e => new { e.AlumnoId, e.TurnoId, e.FechaClase });
+        });
+
+        modelBuilder.Entity<PushSuscripcion>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Endpoint).IsRequired().HasMaxLength(1000);
+            entity.Property(e => e.P256dh).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Auth).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.UserAgent).HasMaxLength(300);
+            entity.HasOne(e => e.Alumno)
+                  .WithMany()
+                  .HasForeignKey(e => e.AlumnoId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.Endpoint).IsUnique();
+            entity.HasIndex(e => e.AlumnoId);
         });
     }
 }

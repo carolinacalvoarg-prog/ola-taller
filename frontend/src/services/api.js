@@ -104,4 +104,12 @@ export const notificacionesService = {
   marcarLeida: (id) => api.post(`/notificaciones/${id}/leida`),
 };
 
+// Notificaciones push (celular / navegador)
+export const pushService = {
+  getClavePublica: () => api.get('/push/clave-publica'),
+  suscribir: (alumnoId, suscripcion) => api.post('/push/suscribir', { alumnoId, ...suscripcion }),
+  desuscribir: (endpoint) => api.post('/push/desuscribir', { endpoint }),
+  prueba: (alumnoId) => api.post(`/push/prueba/${alumnoId}`),
+};
+
 export default api;

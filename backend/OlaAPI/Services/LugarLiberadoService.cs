@@ -19,12 +19,14 @@ public class LugarLiberadoService
 
     private readonly OlaDbContext _context;
     private readonly EmailQueue _emailQueue;
+    private readonly PushQueue _pushQueue;
     private readonly ILogger<LugarLiberadoService> _logger;
 
-    public LugarLiberadoService(OlaDbContext context, EmailQueue emailQueue, ILogger<LugarLiberadoService> logger)
+    public LugarLiberadoService(OlaDbContext context, EmailQueue emailQueue, PushQueue pushQueue, ILogger<LugarLiberadoService> logger)
     {
         _context = context;
         _emailQueue = emailQueue;
+        _pushQueue = pushQueue;
         _logger = logger;
     }
 
@@ -107,6 +109,15 @@ public class LugarLiberadoService
         _context.Notificaciones.AddRange(notificaciones);
         await _context.SaveChangesAsync();
         _logger.LogInformation("Lugar liberado: {Cantidad} aviso(s) para turno {TurnoId} {Fecha:yyyy-MM-dd}", notificaciones.Count, turno.Id, fecha);
+
+        // Push a los celulares que activaron las notificaciones (no depende del switch de email)
+        foreach (var n in notificaciones)
+            _pushQueue.Encolar(new PushPendiente(
+                n.AlumnoId,
+                "Se liberó un lugar",
+                $"{Capitalizar(descripcionClase)}. Reservalo desde tu portal si te sirve para recuperar.",
+                "/portal-alumno",
+                $"lugar-{turno.Id}-{fecha:yyyyMMdd}"));
 
         if (!await EmailHabilitadoAsync()) return;
 

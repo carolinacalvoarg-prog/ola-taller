@@ -358,6 +358,47 @@ namespace OlaInfrastructure.Migrations
                     b.ToTable("Profesores");
                 });
 
+            modelBuilder.Entity("OlaCore.Models.PushSuscripcion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AlumnoId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AlumnoId");
+
+                    b.HasIndex("Endpoint")
+                        .IsUnique();
+
+                    b.ToTable("PushSuscripciones");
+                });
+
             modelBuilder.Entity("OlaCore.Models.RecuperacionProgramada", b =>
                 {
                     b.Property<int>("Id")
@@ -616,6 +657,17 @@ namespace OlaInfrastructure.Migrations
                 {
                     b.HasOne("OlaCore.Models.Alumno", "Alumno")
                         .WithMany("Pagos")
+                        .HasForeignKey("AlumnoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Alumno");
+                });
+
+            modelBuilder.Entity("OlaCore.Models.PushSuscripcion", b =>
+                {
+                    b.HasOne("OlaCore.Models.Alumno", "Alumno")
+                        .WithMany()
                         .HasForeignKey("AlumnoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

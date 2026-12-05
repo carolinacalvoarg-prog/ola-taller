@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/api';
+import { desactivarPush } from '../services/push';
 
 const AuthContext = createContext(null);
 
@@ -30,6 +31,8 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    // En un dispositivo compartido, que la próxima persona no reciba los avisos de esta
+    desactivarPush().catch(() => {});
     setUser(null);
     localStorage.removeItem('user');
   };
