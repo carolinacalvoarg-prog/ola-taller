@@ -62,6 +62,11 @@ builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>(c => c.Timeout =
 builder.Services.AddHostedService<EmailBackgroundService>();
 builder.Services.AddScoped<LugarLiberadoService>();
 
+// Notificaciones push (Web Push con claves VAPID)
+builder.Services.AddSingleton<PushConfig>();
+builder.Services.AddSingleton<PushQueue>();
+builder.Services.AddHostedService<PushBackgroundService>();
+
 // Configuración de CORS
 var allowedOriginsEnv = Environment.GetEnvironmentVariable("ALLOWED_ORIGINS");
 Console.WriteLine($"ALLOWED_ORIGINS env: {allowedOriginsEnv ?? "(not set)"}");

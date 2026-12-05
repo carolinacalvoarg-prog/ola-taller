@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Calendar, UserCheck, Clock, AlertCircle, CheckCircle, Bell, X } from 'lucide-react';
 import Card from '../components/Card';
 import Toast from '../components/Toast';
+import ActivarAvisos from '../components/ActivarAvisos';
 import { colors } from '../styles/colors';
 import { turnosService, inscripcionesService, alumnosService, configuracionService, notificacionesService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +22,28 @@ function PortalAlumno() {
 
   useEffect(() => {
     fetchData();
+  }, [user]);
+
+  // Recargar los avisos sin refrescar la página: cuando llega un push con el portal abierto,
+  // cuando la alumna vuelve a la pestaña y cada 2 minutos.
+  useEffect(() => {
+    if (!user?.alumnoId) return;
+    const recargarAvisos = () => {
+      notificacionesService.getByAlumno(user.alumnoId)
+        .then(res => setAvisos(res.data || []))
+        .catch(() => {});
+    };
+    const alVolver = () => { if (document.visibilityState === 'visible') recargarAvisos(); };
+    const alRecibirPush = (event) => { if (event.data?.tipo === 'push') recargarAvisos(); };
+
+    document.addEventListener('visibilitychange', alVolver);
+    navigator.serviceWorker?.addEventListener('message', alRecibirPush);
+    const intervalo = setInterval(recargarAvisos, 120000);
+    return () => {
+      document.removeEventListener('visibilitychange', alVolver);
+      navigator.serviceWorker?.removeEventListener('message', alRecibirPush);
+      clearInterval(intervalo);
+    };
   }, [user]);
 
   const fetchData = async () => {
@@ -224,6 +247,9 @@ function PortalAlumno() {
     recuperacionesPorTurnoFecha.add(`${r.turnoId}-${r.fecha.slice(0, 10)}`);
   });
 
+  // Los avisos de lugares que ya ocupó otra persona no se muestran (si se vuelve a liberar, reaparecen)
+  const avisosVisibles = avisos.filter(a => a.cuposDisponibles == null || a.cuposDisponibles > 0);
+
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '2rem', color: colors.gray[600] }}>
@@ -252,9 +278,9 @@ function PortalAlumno() {
       </h2>
 
       {/* Avisos de lugares liberados */}
-      {avisos.length > 0 && (
+      {avisosVisibles.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
-          {avisos.map(aviso => {
+          {avisosVisibles.map(aviso => {
             const fechaISO = aviso.fechaClase ? aviso.fechaClase.slice(0, 10) : null;
             const hayLugar = (aviso.cuposDisponibles || 0) > 0;
             const tieneClasesPendientes = (alumnoData?.clasesPendientesRecuperar || 0) > 0;
@@ -667,6 +693,11 @@ function PortalAlumno() {
           </div>
         );
         })()}
+      </div>
+
+      {/* Avisos en el celular: se configuran una vez, por eso van al final */}
+      <div style={{ marginTop: '2rem' }}>
+        <ActivarAvisos alumnoId={user.alumnoId} onMensaje={showToast} />
       </div>
 
       {toast.show && (

@@ -76,7 +76,7 @@ Styling is inline CSS with a color palette defined in `src/styles/colors.js` (pr
 - **SQLite quirk**: Nested collection projections inside `.Select()` (e.g. `t.FechasManuales.Select(...).ToList()`) return empty arrays in SQLite. Work around by loading child collections in a separate query and joining in memory with a dictionary keyed by parent ID.
 
 ### Environment Variables
-- Backend: `DATABASE_URL` (PostgreSQL connection string), `ALLOWED_ORIGINS` (CORS), `ASPNETCORE_ENVIRONMENT`
+- Backend: `DATABASE_URL` (PostgreSQL connection string), `ALLOWED_ORIGINS` (CORS), `ASPNETCORE_ENVIRONMENT`, `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` (Web Push; optional)
 - Frontend: `VITE_API_URL` (backend base URL, defaults to `http://localhost:5001/api`)
 
 ## Deployment

@@ -51,6 +51,13 @@
    |-----|-------|
    | `DATABASE_URL` | (pegar connection string de Supabase) |
    | `ALLOWED_ORIGINS` | `https://tu-app.vercel.app` (lo actualizas despues) |
+   | `VAPID_PUBLIC_KEY` | Clave pública para notificaciones push (opcional, ver abajo) |
+   | `VAPID_PRIVATE_KEY` | Clave privada para notificaciones push (opcional, no compartir) |
+   | `VAPID_SUBJECT` | `mailto:tu-email@dominio.com` (contacto para los servicios de push) |
+
+   Para generar las claves VAPID una sola vez: correr el backend en local y abrir
+   `http://localhost:5001/api/push/generar-claves`. Sin estas variables el portal no muestra
+   el botón "Activar avisos" y no se manda ninguna notificación push.
 
 7. Click en **Create Web Service**
 
