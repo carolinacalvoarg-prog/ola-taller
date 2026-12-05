@@ -9,5 +9,11 @@ public class AusenciaProgramada
     public int InscripcionId { get; set; }
     public DateTime Fecha { get; set; }
 
+    /// <summary>
+    /// true si la cancelación se hizo con la anticipación requerida y sumó una clase a recuperar.
+    /// false si se canceló tarde: el lugar se libera pero no hay recuperación.
+    /// </summary>
+    public bool GeneraRecuperacion { get; set; } = true;
+
     public Inscripcion? Inscripcion { get; set; }
 }
