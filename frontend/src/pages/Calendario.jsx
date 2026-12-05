@@ -6,9 +6,13 @@ import Toast from '../components/Toast';
 import { colors } from '../styles/colors';
 import { turnosService, diasSinClaseService, inscripcionesService, alumnosService, configuracionService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 const diasSemana = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const diasSemanaLargo = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+// '15:00:00' -> '15:00'
+const hhmm = (hora) => (hora ? String(hora).slice(0, 5) : '');
+
 const nombresMeses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
 function Calendario() {
@@ -16,6 +20,7 @@ function Calendario() {
   const { hasRole, user } = useAuth();
   const esAdmin = hasRole(['Admin']);
   const esAlumno = hasRole(['Alumno']);
+  const isMobile = useIsMobile();
   const [anio, setAnio] = useState(new Date().getFullYear());
   const [mes, setMes] = useState(new Date().getMonth() + 1);
   const [turnos, setTurnos] = useState([]);
@@ -43,6 +48,8 @@ function Calendario() {
   const [horasAnticipacion, setHorasAnticipacion] = useState(24);
   const [cancelandoId, setCancelandoId] = useState(null);
   const [inscribiendoTurnoId, setInscribiendoTurnoId] = useState(null);
+  // Celular: día abierto en la hoja de detalle
+  const [diaAlumno, setDiaAlumno] = useState(null);
 
   useEffect(() => {
     fetchDatos();
@@ -238,6 +245,18 @@ function Calendario() {
     } finally {
       setInscribiendoTurnoId(null);
     }
+  };
+
+  // Cuánto falta para una clase: si todavía se puede cancelar y si es con poca anticipación
+  const estadoCancelacion = (fechaStr, horaInicio) => {
+    const fecha = parseFechaBackend(fechaStr);
+    if (horaInicio) {
+      const [h, m] = horaInicio.split(':').map(Number);
+      fecha.setHours(h, m, 0, 0);
+    }
+    const horasRestantes = (fecha - new Date()) / (1000 * 60 * 60);
+    const puede = horasRestantes > 0;
+    return { puede, tarde: puede && horasRestantes < horasAnticipacion };
   };
 
   const diasSinClaseSet = new Set(
@@ -464,7 +483,13 @@ function Calendario() {
         </div>
       )}
 
-      <Card>
+      {esAlumno && isMobile && (
+        <p style={{ fontSize: '0.8rem', color: colors.gray[600], margin: '0 0 0.75rem' }}>
+          Tocá un día para ver tus clases, cancelar o recuperar.
+        </p>
+      )}
+
+      <Card style={isMobile ? { padding: '0.75rem' } : undefined}>
         <div style={{
           display: 'flex',
           alignItems: 'center',
@@ -514,16 +539,18 @@ function Calendario() {
 
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(7, 1fr)',
-          gap: '2px',
-          fontSize: '0.875rem'
+          // minmax(0, 1fr): columnas siempre iguales, el contenido no las ensancha
+          gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+          gap: isMobile ? '3px' : '2px',
+          fontSize: isMobile ? '0.8rem' : '0.875rem'
         }}>
           {diasSemana.map(d => (
             <div
               key={d}
               style={{
-                padding: '0.5rem',
+                padding: isMobile ? '0.35rem 0' : '0.5rem',
                 fontWeight: '600',
+                fontSize: isMobile ? '0.7rem' : undefined,
                 color: colors.gray[600],
                 textAlign: 'center'
               }}
@@ -533,7 +560,7 @@ function Calendario() {
           ))}
           {celdas.map((celda) => {
             if (celda.tipo === 'vacio') {
-              return <div key={celda.key} style={{ minHeight: '80px', backgroundColor: colors.gray[50], borderRadius: '4px' }} />;
+              return <div key={celda.key} style={{ minHeight: isMobile ? '52px' : '80px', backgroundColor: colors.gray[50], borderRadius: '4px' }} />;
             }
             const { dia, fechaStr, esSinClase, clases, esHoy } = celda;
             const isLoading = togglingDay === fechaStr;
@@ -544,18 +571,24 @@ function Calendario() {
             const misRecups = esAlumno ? (misRecuperacionesPorFecha[fechaStr] || []) : [];
             const turnosDisp = esAlumno ? (turnosDisponiblesPorFecha[fechaStr] || []) : [];
             const tieneAlgo = misClases.length > 0 || misCanceladas.length > 0 || misRecups.length > 0;
+            const abreDetalle = esAlumno && isMobile && !esSinClase && (tieneAlgo || turnosDisp.length > 0);
 
             return (
               <div
                 key={celda.key}
-                onClick={() => esAdmin && setSelectedFecha(fechaStr)}
+                onClick={() => {
+                  if (esAdmin) setSelectedFecha(fechaStr);
+                  else if (abreDetalle) setDiaAlumno(fechaStr);
+                }}
                 style={{
-                  minHeight: '80px',
-                  padding: '0.35rem',
+                  minHeight: isMobile ? '52px' : '80px',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  padding: isMobile ? '0.25rem' : '0.35rem',
                   backgroundColor: esSinClase ? colors.error + '20' : esHoy ? colors.primary + '15' : tieneAlgo ? colors.primary + '10' : colors.gray[50],
                   border: esHoy ? `2px solid ${colors.primary}` : `1px solid ${colors.gray[200]}`,
                   borderRadius: '6px',
-                  cursor: esAdmin ? 'pointer' : 'default',
+                  cursor: esAdmin || abreDetalle ? 'pointer' : 'default',
                   opacity: isLoading ? 0.7 : 1
                 }}
               >
@@ -579,7 +612,7 @@ function Calendario() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
                         {clases.slice(0, 3).map(t => (
                           <div key={t.id} style={{ fontSize: '0.65rem', color: colors.gray[600] }}>
-                            {t.horaInicio}
+                            {hhmm(t.horaInicio)}
                           </div>
                         ))}
                         {clases.length > 3 && (
@@ -590,8 +623,30 @@ function Calendario() {
                   </>
                 )}
 
-                {/* Alumno view */}
-                {esAlumno && (
+                {/* Alumno view, celular: solo puntos de color, tocar el día abre el detalle */}
+                {esAlumno && isMobile && (
+                  esSinClase ? (
+                    <div style={{ fontSize: '0.55rem', color: colors.error, fontWeight: '600', lineHeight: 1.1 }}>
+                      Sin clase
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
+                      {[
+                        ...misClases.map(() => colors.primary),
+                        ...misCanceladas.map(() => colors.error),
+                        ...misRecups.map(() => colors.warning),
+                        ...turnosDisp.map(t => (t.cuposDisponibles > 0 ? colors.success : colors.gray[400]))
+                      ].map((color, i) => (
+                        <span key={i} style={{
+                          width: 7, height: 7, borderRadius: '50%', backgroundColor: color, flexShrink: 0
+                        }} />
+                      ))}
+                    </div>
+                  )
+                )}
+
+                {/* Alumno view, escritorio */}
+                {esAlumno && !isMobile && (
                   <>
                     {esSinClase && (
                       <div style={{ fontSize: '0.65rem', color: colors.error, fontWeight: '600' }}>
@@ -621,7 +676,7 @@ function Calendario() {
                                 backgroundColor: colors.primary, flexShrink: 0
                               }} />
                               <span style={{ color: colors.gray[700], flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {c.horaInicio}
+                                {hhmm(c.horaInicio)}
                               </span>
                               <button
                                 onClick={(e) => { e.stopPropagation(); handleCancelar(c.inscripcionId, c.fechaStr, sinRecuperacion); }}
@@ -662,7 +717,7 @@ function Calendario() {
                               color: colors.gray[500], flex: 1, textDecoration: 'line-through',
                               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                             }}>
-                              {c.horaInicio}
+                              {hhmm(c.horaInicio)}
                             </span>
                           </div>
                         ))}
@@ -689,7 +744,7 @@ function Calendario() {
                                 color: colors.warning, flex: 1, fontWeight: '600',
                                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                               }}>
-                                {r.horaInicio}
+                                {hhmm(r.horaInicio)}
                               </span>
                               <button
                                 onClick={(e) => { e.stopPropagation(); handleCancelarRecuperacion(r.recupId, sinDevolucion); }}
@@ -733,7 +788,7 @@ function Calendario() {
                                 color: disponible ? colors.gray[600] : colors.gray[400],
                                 flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                               }}>
-                                {t.horaInicio}
+                                {hhmm(t.horaInicio)}
                               </span>
                               {disponible && clasesPendientes > 0 && (
                                 <button
@@ -774,6 +829,129 @@ function Calendario() {
           })}
         </div>
       </Card>
+
+      {/* Celular: hoja con el detalle del día para el alumno */}
+      {esAlumno && isMobile && diaAlumno && (() => {
+        const misClases = misClasesPorFecha[diaAlumno] || [];
+        const misCanceladas = misCanceladasPorFecha[diaAlumno] || [];
+        const misRecups = misRecuperacionesPorFecha[diaAlumno] || [];
+        const turnosDisp = turnosDisponiblesPorFecha[diaAlumno] || [];
+        const vacio = !misClases.length && !misCanceladas.length && !misRecups.length && !turnosDisp.length;
+        const ordenar = (lista) => [...lista].sort((a, b) => String(a.horaInicio).localeCompare(String(b.horaInicio)));
+
+        const fila = (key, color, texto, extra, accion) => (
+          <div key={key} style={{
+            display: 'flex', alignItems: 'center', gap: '0.6rem',
+            padding: '0.75rem 0', borderBottom: `1px solid ${colors.gray[100]}`
+          }}>
+            <span style={{ width: 10, height: 10, borderRadius: '50%', backgroundColor: color, flexShrink: 0 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: '600', color: colors.gray[900], fontSize: '0.95rem' }}>{texto}</div>
+              {extra && <div style={{ fontSize: '0.75rem', color: colors.gray[500], marginTop: '2px' }}>{extra}</div>}
+            </div>
+            {accion}
+          </div>
+        );
+
+        const boton = (label, bg, onClick, disabled) => (
+          <button
+            onClick={onClick}
+            disabled={disabled}
+            style={{
+              padding: '0.5rem 0.85rem', borderRadius: '8px', border: 'none',
+              backgroundColor: disabled ? colors.gray[300] : bg, color: colors.white,
+              fontWeight: '600', fontSize: '0.85rem', flexShrink: 0,
+              cursor: disabled ? 'not-allowed' : 'pointer'
+            }}
+          >
+            {label}
+          </button>
+        );
+
+        const rango = (x) => `${hhmm(x.horaInicio)}${x.horaFin ? ` a ${hhmm(x.horaFin)}` : ''}`;
+
+        return (
+          <div
+            onClick={() => setDiaAlumno(null)}
+            style={{
+              position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.45)',
+              display: 'flex', alignItems: 'flex-end', zIndex: 1000
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: colors.white, width: '100%',
+                borderTopLeftRadius: '16px', borderTopRightRadius: '16px',
+                padding: '1rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom))',
+                maxHeight: '75vh', overflowY: 'auto'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', color: colors.gray[900] }}>
+                  {formatFechaModal(diaAlumno)}
+                </h3>
+                <button
+                  onClick={() => setDiaAlumno(null)}
+                  aria-label="Cerrar"
+                  style={{ background: 'none', border: 'none', color: colors.gray[500], cursor: 'pointer', padding: '0.25rem', display: 'flex' }}
+                >
+                  <X size={22} />
+                </button>
+              </div>
+              <div style={{ fontSize: '0.8rem', color: clasesPendientes > 0 ? colors.primary : colors.gray[500], fontWeight: '600', marginBottom: '0.25rem' }}>
+                Clases a recuperar: {clasesPendientes}
+              </div>
+
+              {vacio && (
+                <div style={{ padding: '1rem 0', color: colors.gray[500], fontSize: '0.9rem' }}>No hay clases este día.</div>
+              )}
+
+              {ordenar(misClases).map(c => {
+                const { puede, tarde } = estadoCancelacion(c.fechaStr, c.horaInicio);
+                return fila(
+                  `mi-${c.inscripcionId}`, colors.primary, `Mi clase · ${rango(c)}`,
+                  !puede ? 'La clase ya comenzó' : tarde ? `Faltan menos de ${horasAnticipacion}hs: no suma clase a recuperar` : null,
+                  boton('Cancelar', tarde ? colors.warning : colors.error,
+                    () => handleCancelar(c.inscripcionId, c.fechaStr, tarde),
+                    !puede || cancelandoId === c.inscripcionId)
+                );
+              })}
+
+              {ordenar(misCanceladas).map((c, i) => fila(
+                `canc-${i}`, colors.error,
+                <span style={{ textDecoration: 'line-through', color: colors.gray[500] }}>{rango(c)}</span>,
+                'Cancelada'
+              ))}
+
+              {ordenar(misRecups).map(r => {
+                const { puede, tarde } = estadoCancelacion(diaAlumno, r.horaInicio);
+                return fila(
+                  `recup-${r.recupId}`, colors.warning, `Recuperación · ${rango(r)}`,
+                  !puede ? 'La clase ya comenzó' : tarde ? `Faltan menos de ${horasAnticipacion}hs: no se devuelve la clase` : null,
+                  boton('Cancelar', tarde ? colors.warning : colors.error,
+                    () => handleCancelarRecuperacion(r.recupId, tarde),
+                    !puede || cancelandoId === r.recupId)
+                );
+              })}
+
+              {ordenar(turnosDisp).map(t => {
+                const disponible = t.cuposDisponibles > 0;
+                const itemKey = `${t.turnoId}-${t.fechaStr}`;
+                return fila(
+                  `disp-${t.turnoId}`, disponible ? colors.success : colors.gray[400], rango(t),
+                  disponible
+                    ? `${t.cuposDisponibles} ${t.cuposDisponibles === 1 ? 'lugar libre' : 'lugares libres'}`
+                    : 'Completo',
+                  disponible && clasesPendientes > 0
+                    ? boton('Recuperar', colors.success, () => handleRecuperar(t.turnoId, t.fechaStr), inscribiendoTurnoId === itemKey)
+                    : null
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal admin: opciones del día */}
       {esAdmin && selectedFecha && (
@@ -828,7 +1006,7 @@ function Calendario() {
                     <ChevronLeft size={24} />
                   </button>
                   <h3 style={{ margin: 0, color: colors.gray[900] }}>
-                    Alumnos - {selectedClaseDetalle.horaInicio}
+                    Alumnos - {hhmm(selectedClaseDetalle.horaInicio)}
                   </h3>
                 </div>
               ) : (
