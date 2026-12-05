@@ -5,6 +5,7 @@ import { colors } from '../styles/colors';
 import { turnosService, asistenciasService, inscripcionesService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { Calendar, Clock, Users, Check, X } from 'lucide-react';
+import { vigenteEn, hoyStr } from '../utils/vigencia';
 
 const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado'];
 
@@ -97,7 +98,7 @@ function PortalProfesor() {
 
     // Buscar turno que coincida con el día y hora actual (con margen de 30 min antes y después)
     for (const turno of turnosData) {
-      if (turno.diaSemana === diaActual) {
+      if (turno.diaSemana === diaActual && vigenteEn(turno, hoyStr())) {
         const [horaInicio, minInicio] = turno.horaInicio.split(':').map(Number);
         const [horaFin, minFin] = turno.horaFin.split(':').map(Number);
         const inicioMinutos = horaInicio * 60 + minInicio - 30; // 30 min antes
@@ -111,7 +112,7 @@ function PortalProfesor() {
 
     // Si no hay turno actual, buscar el próximo turno del día
     for (const turno of turnosData) {
-      if (turno.diaSemana === diaActual) {
+      if (turno.diaSemana === diaActual && vigenteEn(turno, hoyStr())) {
         const [horaInicio, minInicio] = turno.horaInicio.split(':').map(Number);
         const inicioMinutos = horaInicio * 60 + minInicio;
 
@@ -220,7 +221,7 @@ function PortalProfesor() {
     const diaActual = ahora.getDay();
     const horaActual = ahora.getHours() * 60 + ahora.getMinutes();
 
-    if (turno.diaSemana !== diaActual) return false;
+    if (turno.diaSemana !== diaActual || !vigenteEn(turno, hoyStr())) return false;
 
     const [horaInicio, minInicio] = turno.horaInicio.split(':').map(Number);
     const [horaFin, minFin] = turno.horaFin.split(':').map(Number);

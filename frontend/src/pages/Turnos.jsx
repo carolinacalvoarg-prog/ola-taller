@@ -3,7 +3,9 @@ import { turnosService, inscripcionesService, alumnosService, talleresService } 
 import Card from '../components/Card';
 import Toast from '../components/Toast';
 import { colors } from '../styles/colors';
-import { Calendar, Trash2, Pencil, Users, X, MessageCircle, UserPlus, Check, Search, Plus, Settings } from 'lucide-react';
+import { Calendar, Trash2, Pencil, Users, X, MessageCircle, UserPlus, Check, Search, Plus, Settings, ArrowRightLeft, Undo2 } from 'lucide-react';
+import CambiosProgramados from '../components/CambiosProgramados';
+import { soloFecha, hoyStr, primeroDelMesSiguiente, textoVigencia, formatoCorto } from '../utils/vigencia';
 
 const diasSemana = [
   { value: 0, label: 'Domingo' },
@@ -28,6 +30,8 @@ function Turnos() {
     cuposMaximos: 8,
     tallerId: '',
     usarFechasManuales: false,
+    fechaDesde: '',
+    fechaHasta: '',
   });
   const [nuevoTallerNombre, setNuevoTallerNombre] = useState('');
   const [showNuevoTaller, setShowNuevoTaller] = useState(false);
@@ -42,6 +46,9 @@ function Turnos() {
   const [showAddAlumnos, setShowAddAlumnos] = useState(false);
   const [allAlumnos, setAllAlumnos] = useState([]);
   const [searchAlumno, setSearchAlumno] = useState('');
+  const [fechaAlta, setFechaAlta] = useState(''); // al agregar alumnas: desde qué fecha (vacío = ya)
+  const [cambioPanel, setCambioPanel] = useState(null); // { inscripcion, modo: 'mover'|'baja', turnoNuevoId, fechaDesde }
+  const [recargarCambios, setRecargarCambios] = useState(0);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -82,6 +89,8 @@ function Turnos() {
       cuposMaximos: 8,
       tallerId: '',
       usarFechasManuales: false,
+      fechaDesde: '',
+      fechaHasta: '',
     });
     setEditingTurno(null);
     setShowForm(false);
@@ -108,6 +117,8 @@ function Turnos() {
       cuposMaximos: turno.cuposMaximos,
       tallerId: turno.tallerId ?? '',
       usarFechasManuales: turno.usarFechasManuales ?? false,
+      fechaDesde: soloFecha(turno.fechaDesde) || '',
+      fechaHasta: soloFecha(turno.fechaHasta) || '',
     });
     setFechasManuales(turno.fechasManuales || []);
     setShowForm(true);
@@ -171,6 +182,10 @@ function Turnos() {
   };
 
   const saveTurno = async () => {
+    if (formData.fechaDesde && formData.fechaHasta && formData.fechaHasta < formData.fechaDesde) {
+      showToast('La última clase no puede ser anterior a la primera', 'error');
+      return;
+    }
     try {
       const turnoData = {
         diaSemana: parseInt(formData.diaSemana),
@@ -179,6 +194,8 @@ function Turnos() {
         cuposMaximos: parseInt(formData.cuposMaximos),
         tallerId: formData.tallerId !== '' ? parseInt(formData.tallerId) : null,
         usarFechasManuales: formData.usarFechasManuales,
+        fechaDesde: formData.fechaDesde || null,
+        fechaHasta: formData.fechaHasta || null,
       };
 
       if (editingTurno) {
@@ -199,6 +216,7 @@ function Turnos() {
 
       resetForm();
       fetchTurnos();
+      setRecargarCambios(n => n + 1);
     } catch (error) {
       console.error('Error al guardar clase:', error);
       showToast(editingTurno ? 'Error al actualizar la clase' : 'Error al crear la clase', 'error');
@@ -282,6 +300,62 @@ function Turnos() {
     setShowAddAlumnos(false);
     setAllAlumnos([]);
     setSearchAlumno('');
+    setFechaAlta('');
+    setCambioPanel(null);
+  };
+
+  const recargarAlumnosClase = async () => {
+    if (!alumnosModal) return;
+    try {
+      const response = await inscripcionesService.getByTurno(alumnosModal.id);
+      setAlumnosClase(response.data || []);
+    } catch (error) {
+      console.error('Error al cargar alumnos:', error);
+    }
+  };
+
+  const mensajeError = (error, porDefecto) => {
+    const data = error.response?.data;
+    if (typeof data === 'string') return data;
+    if (data?.title) return data.title;
+    return porDefecto;
+  };
+
+  const confirmarCambio = async () => {
+    const { inscripcion, modo, turnoNuevoId, fechaDesde } = cambioPanel;
+    if (!fechaDesde) { showToast('Elegí desde qué fecha', 'error'); return; }
+    if (modo === 'mover' && !turnoNuevoId) { showToast('Elegí la clase nueva', 'error'); return; }
+    try {
+      const res = await inscripcionesService.programarCambio(inscripcion.id, {
+        fechaDesde,
+        turnoNuevoId: modo === 'mover' ? parseInt(turnoNuevoId) : null,
+      });
+      const nombre = `${inscripcion.alumno?.nombre ?? ''} ${inscripcion.alumno?.apellido ?? ''}`.trim();
+      let msg = modo === 'mover'
+        ? `${nombre} pasa a la clase nueva desde el ${formatoCorto(fechaDesde)}`
+        : `${nombre} deja esta clase desde el ${formatoCorto(fechaDesde)}`;
+      if (res.data?.clasesCanceladasBorradas > 0)
+        msg += `. Se borraron ${res.data.clasesCanceladasBorradas} clase(s) que había cancelado después de esa fecha.`;
+      showToast(msg, 'success');
+      setCambioPanel(null);
+      recargarAlumnosClase();
+      fetchTurnos();
+      setRecargarCambios(n => n + 1);
+    } catch (error) {
+      showToast(mensajeError(error, 'No se pudo programar el cambio'), 'error');
+    }
+  };
+
+  const deshacerCambio = async (inscripcionId) => {
+    try {
+      await inscripcionesService.deshacerCambio(inscripcionId);
+      showToast('Cambio deshecho', 'success');
+      recargarAlumnosClase();
+      fetchTurnos();
+      setRecargarCambios(n => n + 1);
+    } catch (error) {
+      showToast(mensajeError(error, 'No se pudo deshacer el cambio'), 'error');
+    }
   };
 
   const removeAlumnoFromClase = async (inscripcionId) => {
@@ -290,6 +364,7 @@ function Turnos() {
       setAlumnosClase(prev => prev.filter(i => i.id !== inscripcionId));
       showToast('Alumno removido de la clase', 'success');
       fetchTurnos();
+      setRecargarCambios(n => n + 1);
     } catch (error) {
       console.error('Error al remover alumno:', error);
       showToast('Error al remover el alumno', 'error');
@@ -314,13 +389,14 @@ function Turnos() {
       return;
     }
     try {
-      const response = await inscripcionesService.create({ alumnoId: alumno.id, turnoId: alumnosModal.id });
+      const response = await inscripcionesService.create({ alumnoId: alumno.id, turnoId: alumnosModal.id, fechaDesde: fechaAlta || null });
       setAlumnosClase(prev => [...prev, {
         ...response.data,
         alumno: { id: alumno.id, nombre: alumno.nombre, apellido: alumno.apellido, email: alumno.email, telefono: alumno.telefono }
       }]);
-      showToast(`${alumno.nombre} ${alumno.apellido} agregado a la clase`, 'success');
+      showToast(`${alumno.nombre} ${alumno.apellido} agregado a la clase${fechaAlta ? ` desde el ${formatoCorto(fechaAlta)}` : ''}`, 'success');
       fetchTurnos();
+      setRecargarCambios(n => n + 1);
     } catch (error) {
       console.error('Error al agregar alumno:', error);
       let errorMsg = 'Error al agregar el alumno';
@@ -374,7 +450,7 @@ function Turnos() {
               resetForm();
             } else {
               setEditingTurno(null);
-              setFormData({ diaSemana: 1, horaInicio: '09:00', horaFin: '11:00', cuposMaximos: 8, tallerId: '', usarFechasManuales: false });
+              setFormData({ diaSemana: 1, horaInicio: '09:00', horaFin: '11:00', cuposMaximos: 8, tallerId: '', usarFechasManuales: false, fechaDesde: '', fechaHasta: '' });
               setFechasManuales([]);
               setShowForm(true);
             }
@@ -529,6 +605,33 @@ function Turnos() {
               )}
             </div>
 
+            {/* Vigencia: para planificar meses por adelantado */}
+            <div style={{ marginBottom: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                <div>
+                  <label style={labelStyle}>Primera clase (opcional)</label>
+                  <input
+                    type="date"
+                    value={formData.fechaDesde}
+                    onChange={(e) => setFormData({ ...formData, fechaDesde: e.target.value })}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Última clase (opcional)</label>
+                  <input
+                    type="date"
+                    value={formData.fechaHasta}
+                    onChange={(e) => setFormData({ ...formData, fechaHasta: e.target.value })}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+              <p style={{ fontSize: '0.75rem', color: colors.gray[500], marginTop: '0.375rem' }}>
+                Dejalas vacías si la clase sigue igual. Por ejemplo, si una clase termina en diciembre, poné la última clase de diciembre: desde enero no aparece en el calendario ni se puede reservar para recuperar.
+              </p>
+            </div>
+
             {/* Fechas manuales toggle */}
             <div style={{ marginBottom: '1.5rem' }}>
               <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', marginBottom: 0 }}>
@@ -650,6 +753,14 @@ function Turnos() {
         </Card>
       )}
 
+      <CambiosProgramados
+        turnos={turnos}
+        recargar={recargarCambios}
+        onAbrirClase={openAlumnosModal}
+        onCambio={() => { fetchTurnos(); setRecargarCambios(n => n + 1); }}
+        showToast={showToast}
+      />
+
       {/* Lista de Turnos */}
       {turnos.length === 0 ? (
         <Card>
@@ -703,6 +814,19 @@ function Turnos() {
                       fechas manuales
                     </span>
                   )}
+                  {textoVigencia(turno) && (() => {
+                    const terminada = soloFecha(turno.fechaHasta) && soloFecha(turno.fechaHasta) < hoyStr();
+                    return (
+                      <div style={{
+                        marginTop: '0.375rem',
+                        fontSize: '0.75rem',
+                        fontWeight: '500',
+                        color: terminada ? colors.gray[500] : colors.warning,
+                      }}>
+                        {terminada ? `Terminó el ${formatoCorto(turno.fechaHasta)}` : `Se dicta ${textoVigencia(turno)}`}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <button
@@ -781,8 +905,78 @@ function Turnos() {
             </div>
 
             <div style={{ overflowY: 'auto', flex: 1 }}>
-              {showAddAlumnos ? (
+              {cambioPanel ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  <div style={{ fontWeight: 600, color: colors.gray[900] }}>
+                    {cambioPanel.inscripcion.alumno?.nombre} {cambioPanel.inscripcion.alumno?.apellido}
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    {[['mover', 'Pasar a otra clase'], ['baja', 'Dejar de venir']].map(([modo, label]) => (
+                      <button
+                        key={modo}
+                        onClick={() => setCambioPanel({ ...cambioPanel, modo })}
+                        style={{
+                          flex: 1, padding: '0.5rem', borderRadius: '6px', cursor: 'pointer', fontSize: '0.875rem',
+                          border: `2px solid ${cambioPanel.modo === modo ? colors.primary : colors.gray[200]}`,
+                          backgroundColor: cambioPanel.modo === modo ? colors.primary + '12' : colors.white,
+                          color: colors.gray[900],
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {cambioPanel.modo === 'mover' && (
+                    <div>
+                      <label style={labelStyle}>Clase nueva</label>
+                      <select
+                        value={cambioPanel.turnoNuevoId}
+                        onChange={(e) => setCambioPanel({ ...cambioPanel, turnoNuevoId: e.target.value })}
+                        style={inputStyle}
+                      >
+                        <option value="">Elegí una clase…</option>
+                        {turnos
+                          .filter(t => t.id !== alumnosModal.id && !(soloFecha(t.fechaHasta) && soloFecha(t.fechaHasta) < (cambioPanel.fechaDesde || hoyStr())))
+                          .map(t => (
+                            <option key={t.id} value={t.id}>
+                              {getDiaSemanaLabel(t.diaSemana)} {t.horaInicio.substring(0, 5)}{t.tallerNombre ? ` · ${t.tallerNombre}` : ''}{textoVigencia(t) ? ` (${textoVigencia(t)})` : ''}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
+                  <div>
+                    <label style={labelStyle}>{cambioPanel.modo === 'mover' ? 'Empieza en la clase nueva el' : 'Deja de venir desde el'}</label>
+                    <input
+                      type="date"
+                      min={hoyStr()}
+                      value={cambioPanel.fechaDesde}
+                      onChange={(e) => setCambioPanel({ ...cambioPanel, fechaDesde: e.target.value })}
+                      style={inputStyle}
+                    />
+                    <p style={{ fontSize: '0.75rem', color: colors.gray[500], marginTop: '0.375rem' }}>
+                      Hasta el día anterior sigue viniendo a esta clase. No suma clases para recuperar. Si ya había cancelado clases después de esa fecha, se borran.
+                    </p>
+                  </div>
+                </div>
+              ) : showAddAlumnos ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', color: colors.gray[700] }}>
+                    <label htmlFor="fechaAlta" style={{ whiteSpace: 'nowrap' }}>Empieza el</label>
+                    <input
+                      id="fechaAlta"
+                      type="date"
+                      min={hoyStr()}
+                      value={fechaAlta}
+                      onChange={(e) => setFechaAlta(e.target.value)}
+                      style={{ ...inputStyle, padding: '0.5rem' }}
+                    />
+                    {fechaAlta && (
+                      <button onClick={() => setFechaAlta('')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: colors.gray[500], fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+                        desde hoy
+                      </button>
+                    )}
+                  </div>
                   <div style={{ position: 'relative', marginBottom: '0.5rem' }}>
                     <Search size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: colors.gray[400] }} />
                     <input
@@ -848,8 +1042,31 @@ function Turnos() {
                             {inscripcion.alumno?.nombre} {inscripcion.alumno?.apellido}
                           </div>
                           {telefono && <div style={{ fontSize: '0.75rem', color: colors.gray[500] }}>{telefono}</div>}
+                          {textoVigencia(inscripcion) && (
+                            <div style={{ fontSize: '0.75rem', fontWeight: 500, color: colors.warning, marginTop: '0.125rem' }}>
+                              Viene {textoVigencia(inscripcion)}
+                            </div>
+                          )}
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                          {textoVigencia(inscripcion) && (
+                            <button
+                              onClick={() => deshacerCambio(inscripcion.id)}
+                              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', backgroundColor: colors.gray[100], borderRadius: '6px', color: colors.gray[600], border: 'none', cursor: 'pointer' }}
+                              title="Deshacer el cambio programado"
+                            >
+                              <Undo2 size={18} />
+                            </button>
+                          )}
+                          {!soloFecha(inscripcion.fechaHasta) && (
+                            <button
+                              onClick={() => setCambioPanel({ inscripcion, modo: 'mover', turnoNuevoId: '', fechaDesde: primeroDelMesSiguiente() })}
+                              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', backgroundColor: colors.primary + '15', borderRadius: '6px', color: colors.primary, border: 'none', cursor: 'pointer' }}
+                              title="Cambiar de clase o dar de baja a partir de una fecha"
+                            >
+                              <ArrowRightLeft size={18} />
+                            </button>
+                          )}
                           {telefonoLimpio && (
                             <a
                               href={`https://wa.me/${telefonoLimpio}`}
@@ -881,7 +1098,16 @@ function Turnos() {
                 Total: {alumnosClase.length} alumno{alumnosClase.length !== 1 ? 's' : ''}
               </span>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
-                {showAddAlumnos ? (
+                {cambioPanel ? (
+                  <>
+                    <button onClick={() => setCambioPanel(null)} style={{ backgroundColor: colors.gray[100], color: colors.gray[700], padding: '0.5rem 1rem', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '0.875rem' }}>
+                      Volver
+                    </button>
+                    <button onClick={confirmarCambio} style={{ backgroundColor: colors.primary, color: colors.white, padding: '0.5rem 1rem', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '0.875rem' }}>
+                      Programar cambio
+                    </button>
+                  </>
+                ) : showAddAlumnos ? (
                   <button onClick={() => setShowAddAlumnos(false)} style={{ backgroundColor: colors.gray[100], color: colors.gray[700], padding: '0.5rem 1rem', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '0.875rem' }}>
                     Volver
                   </button>

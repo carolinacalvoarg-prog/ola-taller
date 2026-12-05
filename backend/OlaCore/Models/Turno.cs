@@ -20,6 +20,11 @@ public class Turno
     // Si true, las fechas de clase se toman de TurnoFechas en lugar de calcularse por DiaSemana
     public bool UsarFechasManuales { get; set; } = false;
 
+    // Vigencia (opcional): primera y última fecha en que se dicta la clase.
+    // Null = sin límite. Sirve para planificar meses por adelantado (ej. una clase que termina en diciembre).
+    public DateTime? FechaDesde { get; set; }
+    public DateTime? FechaHasta { get; set; }
+
     // Relaciones
     public ICollection<Inscripcion> Inscripciones { get; set; } = new List<Inscripcion>();
     public ICollection<Asistencia> Asistencias { get; set; } = new List<Asistencia>();

@@ -7,6 +7,7 @@ import { colors } from '../styles/colors';
 import { turnosService, diasSinClaseService, inscripcionesService, alumnosService, configuracionService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { vigenteEn } from '../utils/vigencia';
 
 const diasSemana = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const diasSemanaLargo = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -268,6 +269,7 @@ function Calendario() {
     const dayOfWeek = d.getDay();
     return turnos.filter(t => {
       if (!t.activo) return false;
+      if (!vigenteEn(t, fecha)) return false;
       if (t.usarFechasManuales && (t.fechasManuales || []).length > 0) {
         // Solo aparece si la fecha está en su lista de fechas manuales
         return t.fechasManuales.some(f => f.fecha.slice(0, 10) === fecha);

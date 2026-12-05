@@ -37,7 +37,8 @@ public class LugarLiberadoService
         var diaSiguiente = dia.AddDays(1);
 
         var inscripcionesActivas = await context.Inscripciones
-            .CountAsync(i => i.TurnoId == turno.Id && i.Activa);
+            .Where(Vigencia.InscripcionVigenteEn(dia))
+            .CountAsync(i => i.TurnoId == turno.Id);
         var ausencias = await context.AusenciasProgramadas
             .CountAsync(a => a.Inscripcion!.TurnoId == turno.Id && a.Inscripcion.Activa
                           && a.Fecha >= dia && a.Fecha < diaSiguiente);
@@ -68,6 +69,7 @@ public class LugarLiberadoService
         var fecha = DateTime.SpecifyKind(fechaClase.Date, DateTimeKind.Utc);
         var turno = await _context.Turnos.Include(t => t.Taller).FirstOrDefaultAsync(t => t.Id == turnoId);
         if (turno == null || !turno.Activo) return;
+        if (!Vigencia.TurnoVigente(turno, fecha)) return;
 
         // Solo clases que todavía no empezaron
         var ahora = TimeHelper.AhoraArgentina();
@@ -161,7 +163,8 @@ public class LugarLiberadoService
 
         var diaSiguiente = fecha.AddDays(1);
         var inscriptosEnTurno = await _context.Inscripciones
-            .Where(i => i.TurnoId == turno.Id && i.Activa)
+            .Where(Vigencia.InscripcionVigenteEn(fecha))
+            .Where(i => i.TurnoId == turno.Id)
             .Select(i => i.AlumnoId)
             .ToListAsync();
         var recuperandoEseDia = await _context.RecuperacionesProgramadas

@@ -5,6 +5,7 @@ import Card from '../components/Card';
 import Toast from '../components/Toast';
 import { colors } from '../styles/colors';
 import { alumnosService, turnosService, configuracionService, inscripcionesService } from '../services/api';
+import { vigenteEn, hoyStr, formatoCorto } from '../utils/vigencia';
 
 const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado'];
 
@@ -49,7 +50,7 @@ function Administracion() {
 
       // Obtener dia de la semana actual (0 = Domingo, 1 = Lunes, etc.)
       const hoy = new Date().getDay();
-      const clasesDeHoy = turnosData.filter(t => t.diaSemana === hoy);
+      const clasesDeHoy = turnosData.filter(t => t.diaSemana === hoy && vigenteEn(t, hoyStr()));
 
       setAlumnos(alumnosData);
       setTurnos(turnosData);
@@ -172,6 +173,10 @@ function Administracion() {
         return `${nombreAlumno} cancelo su clase del ${diaTurno} ${horaTurno}`;
       case 'recuperacion':
         return `${nombreAlumno} agendo recuperacion para ${diaTurno} ${horaTurno}`;
+      case 'cambio_turno':
+        return `${nombreAlumno} pasa a ${diaTurno} ${horaTurno} desde el ${formatoCorto(actividad.fechaClase)}`;
+      case 'baja_programada':
+        return `${nombreAlumno} deja ${diaTurno} ${horaTurno} desde el ${formatoCorto(actividad.fechaClase)}`;
       default:
         return `${nombreAlumno} - ${actividad.tipo}`;
     }

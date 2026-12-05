@@ -107,6 +107,8 @@ function AlumnoDetalle() {
       case 'inscripcion': return 'Inscripcion';
       case 'cancelacion': return 'Cancelacion';
       case 'recuperacion': return 'Recuperacion';
+      case 'cambio_turno': return 'Cambio de clase';
+      case 'baja_programada': return 'Baja programada';
       case 'asistencia': return 'Presente';
       case 'inasistencia': return 'Ausente';
       default: return tipo;

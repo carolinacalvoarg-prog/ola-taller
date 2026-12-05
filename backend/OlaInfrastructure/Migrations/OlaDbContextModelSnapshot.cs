@@ -223,6 +223,12 @@ namespace OlaInfrastructure.Migrations
                     b.Property<int>("AlumnoId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("FechaDesde")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FechaHasta")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("FechaInscripcion")
                         .HasColumnType("TEXT");
 
@@ -485,6 +491,12 @@ namespace OlaInfrastructure.Migrations
 
                     b.Property<int>("DiaSemana")
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FechaDesde")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FechaHasta")
+                        .HasColumnType("TEXT");
 
                     b.Property<TimeSpan>("HoraFin")
                         .HasColumnType("TEXT");
