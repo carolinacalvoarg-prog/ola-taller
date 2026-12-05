@@ -2,10 +2,12 @@ import { useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../styles/colors';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 function Header() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
 
   const handleLogout = () => {
     logout();
@@ -20,7 +22,7 @@ function Header() {
     <header style={{
       backgroundColor: colors.primary,
       color: colors.white,
-      padding: '1rem 2rem',
+      padding: isMobile ? '0.75rem 1rem' : '1rem 2rem',
       boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
     }}>
       <div style={{
