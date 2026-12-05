@@ -37,6 +37,18 @@ public class InscripcionesController : ControllerBase
         _context = context;
     }
 
+    /// <summary>Fecha límite (exclusiva) hasta la que se muestran y se pueden cancelar clases:
+    /// mes actual + los próximos N meses (config MesesAnticipacionCancelacion, default 3).</summary>
+    private async Task<DateTime> GetHastaCancelacionAsync(DateTime desde)
+    {
+        var valor = await _context.ConfiguracionesSistema
+            .Where(c => c.Clave == "MesesAnticipacionCancelacion")
+            .Select(c => c.Valor)
+            .FirstOrDefaultAsync();
+        var meses = int.TryParse(valor, out var m) ? Math.Clamp(m, 1, 12) : 3;
+        return new DateTime(desde.Year, desde.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(meses + 1);
+    }
+
     private const string ClaveHorasAnticipacion = "HorasAnticipacionCancelacion";
     private const int HorasAnticipacionPorDefecto = 24;
 
@@ -124,8 +136,8 @@ public class InscripcionesController : ControllerBase
         var turno = await _context.Turnos.FindAsync(turnoId);
         if (turno == null) return new List<DateTime>();
 
-        // Limitar a mes actual + siguiente
-        var hasta = new DateTime(desde.Year, desde.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(2);
+        // Limitar a mes actual + los próximos N meses configurados
+        var hasta = await GetHastaCancelacionAsync(desde);
         var diasSinClase = await _context.DiasSinClase
             .Where(d => d.Fecha >= desde && d.Fecha < hasta)
             .Select(d => d.Fecha.Date)
@@ -514,7 +526,7 @@ public class InscripcionesController : ControllerBase
             .ToListAsync();
 
         var hoy = TimeHelper.HoyArgentina();
-        var hasta = new DateTime(hoy.Year, hoy.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(2);
+        var hasta = await GetHastaCancelacionAsync(hoy);
 
         // Cargar ausencias futuras de todas las inscripciones del alumno
         var inscripcionIds = inscripciones.Select(i => i.Id).ToList();
@@ -530,7 +542,8 @@ public class InscripcionesController : ControllerBase
             var proximasFechas = new List<DateTime>();
             if (turno != null)
             {
-                proximasFechas = await GetProximasFechasClaseAsync(turno.Id, i.Id, hoy, 12);
+                // Sin tope fijo de cantidad: el límite lo da la ventana de meses
+                proximasFechas = await GetProximasFechasClaseAsync(turno.Id, i.Id, hoy, 100);
             }
             var fechasCanceladas = ausenciasPorInscripcion.GetValueOrDefault(i.Id, new List<DateTime>());
             resultado.Add(new
