@@ -225,6 +225,9 @@ function PortalAlumno() {
     recuperacionesPorTurnoFecha.add(`${r.turnoId}-${r.fecha.slice(0, 10)}`);
   });
 
+  // Los avisos de lugares que ya ocupó otra persona no se muestran (si se vuelve a liberar, reaparecen)
+  const avisosVisibles = avisos.filter(a => a.cuposDisponibles == null || a.cuposDisponibles > 0);
+
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '2rem', color: colors.gray[600] }}>
@@ -252,12 +255,10 @@ function PortalAlumno() {
         Mi Panel
       </h2>
 
-      <ActivarAvisos alumnoId={user.alumnoId} onMensaje={showToast} />
-
       {/* Avisos de lugares liberados */}
-      {avisos.length > 0 && (
+      {avisosVisibles.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
-          {avisos.map(aviso => {
+          {avisosVisibles.map(aviso => {
             const fechaISO = aviso.fechaClase ? aviso.fechaClase.slice(0, 10) : null;
             const hayLugar = (aviso.cuposDisponibles || 0) > 0;
             const tieneClasesPendientes = (alumnoData?.clasesPendientesRecuperar || 0) > 0;
@@ -665,6 +666,11 @@ function PortalAlumno() {
           </div>
         );
         })()}
+      </div>
+
+      {/* Avisos en el celular: se configuran una vez, por eso van al final */}
+      <div style={{ marginTop: '2rem' }}>
+        <ActivarAvisos alumnoId={user.alumnoId} onMensaje={showToast} />
       </div>
 
       {toast.show && (
