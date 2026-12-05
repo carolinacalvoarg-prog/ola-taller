@@ -122,6 +122,7 @@ using (var scope = app.Services.CreateScope())
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,
                     InscripcionId INTEGER NOT NULL,
                     Fecha TEXT NOT NULL,
+                    GeneraRecuperacion INTEGER NOT NULL DEFAULT 1,
                     FOREIGN KEY (InscripcionId) REFERENCES Inscripciones(Id) ON DELETE CASCADE
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS IX_AusenciasProgramadas_InscripcionId_Fecha ON AusenciasProgramadas(InscripcionId, Fecha);

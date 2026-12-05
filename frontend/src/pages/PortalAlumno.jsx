@@ -100,15 +100,26 @@ function PortalAlumno() {
     return proximaClase;
   };
 
-  const handleCancelarClase = async (inscripcionId, fecha) => {
+  const handleCancelarClase = async (inscripcionId, fecha, sinRecuperacion = false) => {
+    if (sinRecuperacion && !window.confirm(
+      `Faltan menos de ${horasAnticipacion}hs para la clase. Podés cancelar y tu lugar queda libre para otra persona, pero NO se suma una clase a recuperar.\n\n¿Querés cancelar igual?`
+    )) {
+      return;
+    }
     try {
       setCancelandoN({ inscripcionId, cantidad: 1 });
-      await inscripcionesService.cancelarProximas(inscripcionId, 1, fecha);
-      showToast('Clase cancelada. Se agrego una clase a recuperar.', 'success');
+      const res = await inscripcionesService.cancelarProximas(inscripcionId, 1, fecha);
+      const sumoRecuperacion = (res.data?.cantidadConRecuperacion ?? 1) > 0;
+      showToast(
+        sumoRecuperacion
+          ? 'Clase cancelada. Se agrego una clase a recuperar.'
+          : 'Clase cancelada. Por cancelar con poca anticipacion no se suma clase a recuperar.',
+        'success'
+      );
       fetchData();
     } catch (error) {
       console.error('Error al cancelar:', error);
-      showToast(error.response?.data?.message || 'Error al cancelar la clase', 'error');
+      showToast(error.response?.data?.message || (typeof error.response?.data === 'string' && error.response.data) || 'Error al cancelar la clase', 'error');
     } finally {
       setCancelandoN(null);
     }
@@ -147,11 +158,22 @@ function PortalAlumno() {
     }
   };
 
-  const handleCancelarRecuperacion = async (recupId) => {
+  const handleCancelarRecuperacion = async (recupId, sinDevolucion = false) => {
+    if (sinDevolucion && !window.confirm(
+      `Faltan menos de ${horasAnticipacion}hs para la clase. Podés cancelar y el lugar queda libre, pero NO se te devuelve la clase a recuperar.\n\n¿Querés cancelar igual?`
+    )) {
+      return;
+    }
     try {
       setCancelandoN(recupId);
-      await inscripcionesService.cancelarRecuperacion(recupId);
-      showToast('Recuperacion cancelada. Se devolvio la clase pendiente.', 'success');
+      const res = await inscripcionesService.cancelarRecuperacion(recupId);
+      const devuelve = res.data?.devuelveRecuperacion ?? true;
+      showToast(
+        devuelve
+          ? 'Recuperacion cancelada. Se devolvio la clase pendiente.'
+          : 'Recuperacion cancelada. Por cancelar con poca anticipacion no se devuelve la clase.',
+        'success'
+      );
       fetchData();
     } catch (error) {
       console.error('Error al cancelar recuperacion:', error);
@@ -474,14 +496,17 @@ function PortalAlumno() {
                             fechaClase.setHours(h, m, 0, 0);
                           }
                           const horasRestantes = (fechaClase - ahora) / (1000 * 60 * 60);
-                          const puedeAccionar = horasRestantes >= horasAnticipacion;
+                          // Siempre se puede cancelar antes de que empiece la clase;
+                          // con menos de X horas no se suma (o devuelve) la clase a recuperar.
+                          const puedeAccionar = horasRestantes > 0;
+                          const sinRecuperacion = puedeAccionar && horasRestantes < horasAnticipacion;
                           const esRecup = item.tipo === 'recuperacion';
                           return (
                             <>
                               <button
                                 onClick={() => esRecup
-                                  ? handleCancelarRecuperacion(item.recupId)
-                                  : handleCancelarClase(item.insc.id, item.fechaStr)
+                                  ? handleCancelarRecuperacion(item.recupId, sinRecuperacion)
+                                  : handleCancelarClase(item.insc.id, item.fechaStr, sinRecuperacion)
                                 }
                                 disabled={!puedeAccionar}
                                 style={{
@@ -498,17 +523,19 @@ function PortalAlumno() {
                               >
                                 {esRecup ? 'Cancelar recuperacion' : 'Cancelar clase'}
                               </button>
-                              {!puedeAccionar && (
+                              {sinRecuperacion && (
                                 <div style={{
                                   marginTop: '0.5rem',
                                   fontSize: '0.7rem',
-                                  color: colors.gray[500],
+                                  color: colors.warning,
                                   display: 'flex',
                                   alignItems: 'center',
                                   gap: '0.25rem'
                                 }}>
                                   <AlertCircle size={12} />
-                                  Requiere {horasAnticipacion}hs de anticipacion
+                                  {esRecup
+                                    ? `Faltan menos de ${horasAnticipacion}hs: si cancelas no se devuelve la clase`
+                                    : `Faltan menos de ${horasAnticipacion}hs: si cancelas no se suma clase a recuperar`}
                                 </div>
                               )}
                             </>
