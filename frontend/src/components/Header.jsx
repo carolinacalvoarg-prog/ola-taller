@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../styles/colors';
 import { useIsMobile } from '../hooks/useIsMobile';
+import logoOla from '../assets/ola-logo-blanco.png';
 
 function Header() {
   const { user, logout } = useAuth();
@@ -33,14 +34,11 @@ function Header() {
         alignItems: 'center'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <div style={{
-            fontFamily: 'serif',
-            fontSize: '1.5rem',
-            fontWeight: '300',
-            letterSpacing: '0.05em'
-          }}>
-            Ola TALLER
-          </div>
+          <img
+            src={logoOla}
+            alt="Ola Taller"
+            style={{ height: isMobile ? '40px' : '48px', width: 'auto', display: 'block' }}
+          />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
           <div style={{ fontSize: '0.9rem' }}>
