@@ -107,6 +107,6 @@ public class PushController : ControllerBase
     {
         if (!_env.IsDevelopment()) return NotFound();
         var claves = VapidHelper.GenerateVapidKeys();
-        return Ok(new { VAPID_PUBLIC_KEY = claves.PublicKey, VAPID_PRIVATE_KEY = claves.PrivateKey });
+        return Ok(new Dictionary<string, string> { ["VAPID_PUBLIC_KEY"] = claves.PublicKey, ["VAPID_PRIVATE_KEY"] = claves.PrivateKey });
     }
 }
