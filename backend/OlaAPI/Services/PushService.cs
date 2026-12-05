@@ -110,6 +110,11 @@ public class PushBackgroundService : BackgroundService
             {
                 _logger.LogWarning("Push rechazado ({Status}) para alumno {AlumnoId}: {Mensaje}", (int)ex.StatusCode, push.AlumnoId, ex.Message);
             }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Un dispositivo con problemas no tiene que frenar a los demás
+                _logger.LogWarning("No se pudo mandar push a un dispositivo del alumno {AlumnoId}: {Mensaje}", push.AlumnoId, ex.Message);
+            }
         }
 
         if (vencidas) await db.SaveChangesAsync(ct);
